@@ -23,6 +23,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://perpatrader:perpatrader@db:5432/perpatrader
       EXECUTION_NETWORK: paper
       MODEL_PROFILE: free
+      TRADER_API_TOKEN: ${TRADER_API_TOKEN:-local-dev-trader-token}
     depends_on:
       db:
         condition: service_healthy

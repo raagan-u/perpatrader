@@ -1,4 +1,4 @@
-.PHONY: bootstrap dev down migrate migration-check test lint format check
+.PHONY: bootstrap dev down migrate migration-check test integration lint format check
 
 bootstrap:
 	uv sync --project backend
@@ -19,6 +19,9 @@ migration-check:
 test:
 	uv run --project backend pytest
 	pnpm --dir web typecheck
+
+integration:
+	uv run --project backend pytest -m integration
 
 lint:
 	uv run --project backend ruff check .

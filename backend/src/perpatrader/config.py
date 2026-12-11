@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     execution_network: str = "paper"
     model_profile: str = "free"
     trader_api_token: str = Field(default="dev-trader-token", min_length=16)
+
+    @model_validator(mode="after")
+    def reject_development_token_in_production(self) -> "Settings":
+        if self.app_env.lower() == "production" and self.trader_api_token == "dev-trader-token":
+            raise ValueError("production requires an explicit TRADER_API_TOKEN")
+        return self
 
 
 @lru_cache

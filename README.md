@@ -30,3 +30,11 @@ web/       Next.js application
 Run backend tests with `uv run --project backend pytest` and frontend type checks with `pnpm --dir web typecheck`.
 
 Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The default URL targets the Compose PostgreSQL service from the host; containers receive the internal `db` hostname through `compose.yaml`.
+
+Run endpoints require `Authorization: Bearer $TRADER_API_TOKEN`; health remains public. The initial bearer represents the single authenticated trader and is translated into capabilities server-side. It is a development bootstrap, not the future viewer/trader/admin identity provider.
+
+```bash
+curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"symbol":"BTC"}' http://localhost:8000/api/v1/runs
+```
