@@ -5,6 +5,7 @@ description = "Auditable multi-agent perpetuals trading desk"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+  "alembic==1.20.1",
   "asyncpg==0.32.0",
   "fastapi==0.167.0",
   "pydantic-settings==2.16.4",

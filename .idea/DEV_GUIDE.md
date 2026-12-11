@@ -22,6 +22,8 @@ Dependencies must point inward: API and infrastructure may import application/do
 - `domain/decisions.py` owns the four analysis outcomes, point-in-time readiness policy and Judge contract. Change evidence criticality in the application configuration that constructs `DataRequirement`; do not teach an LLM to bypass readiness.
 - `domain/orders.py` owns immutable `OrderIntent` validation. Change supported order semantics here before updating venue adapters.
 - `domain/risk.py` owns the pure fail-closed gate. Add a `GateCode`, emit one `GateCheck`, and add pass/fail tests whenever a limit is introduced.
+- `infrastructure/db/models.py` owns the PostgreSQL mapping. `migrations/versions/` is the deployable history; both must change together.
+- `infrastructure/db/session.py` owns async engine/session lifecycle. Repositories receive sessions rather than constructing engines.
 - `main.py` currently exposes only the public health endpoint. Authenticated run APIs are the next vertical-slice boundary.
 
 ## Common change paths
@@ -45,6 +47,8 @@ Requirements and exact tool versions are listed in `README.md`.
 make bootstrap
 make check
 docker compose up --build
+make migrate
+make migration-check
 ```
 
 Backend checks:
@@ -70,7 +74,7 @@ pnpm --dir web build
 - `42873a8` — FastAPI/Next/PostgreSQL workspace scaffold and health smoke test.
 - `f2b4c08` — Security-pinned toolchain, audited locks and production Docker builds.
 - `bd57a39` — Typed decisions, readiness, immutable order intent and deterministic risk gate.
-- Next — PostgreSQL models and Alembic migrations.
+- Database foundation (this commit) — Async SQLAlchemy models and reversible Alembic schema for the auditable run lifecycle.
 - Then — authenticated persisted run API and durable SSE events.
 
 ## Guide maintenance rule

@@ -9,6 +9,7 @@ Requirements: Docker 28+, Python 3.12.16, `uv` 0.13.14, Node.js 24.24 LTS and pn
 ```bash
 cp .env.example .env
 make bootstrap
+make migrate
 make check
 make dev
 ```
@@ -27,3 +28,5 @@ web/       Next.js application
 ```
 
 Run backend tests with `uv run --project backend pytest` and frontend type checks with `pnpm --dir web typecheck`.
+
+Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The default URL targets the Compose PostgreSQL service from the host; containers receive the internal `db` hostname through `compose.yaml`.

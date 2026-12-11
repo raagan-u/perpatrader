@@ -1,4 +1,4 @@
-.PHONY: bootstrap dev down test lint format check
+.PHONY: bootstrap dev down migrate migration-check test lint format check
 
 bootstrap:
 	uv sync --project backend
@@ -9,6 +9,12 @@ dev:
 
 down:
 	docker compose down
+
+migrate:
+	uv run --project backend alembic -c backend/alembic.ini upgrade head
+
+migration-check:
+	uv run --project backend alembic -c backend/alembic.ini check
 
 test:
 	uv run --project backend pytest
