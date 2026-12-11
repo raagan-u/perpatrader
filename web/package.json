@@ -2,7 +2,7 @@
   "name": "perpatrader-web",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@10.16.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -16,7 +16,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@types/node": "26.6.12",
+    "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",

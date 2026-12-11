@@ -1,4 +1,4 @@
-FROM node:24-alpine AS dependencies
+FROM node:24.24.0-alpine AS dependencies
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable
@@ -12,7 +12,7 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 COPY . .
 RUN pnpm build
 
-FROM node:24-alpine AS runtime
+FROM node:24.24.0-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /app/.next/standalone ./

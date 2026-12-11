@@ -4,7 +4,7 @@ An auditable multi-agent perpetuals trading desk for Hyperliquid. The first impl
 
 ## Bootstrap
 
-Requirements: Docker 28+, Python 3.12, `uv` 0.11+, Node.js 24 and pnpm 10.
+Requirements: Docker 28+, Python 3.12.16, `uv` 0.13.14, Node.js 24.24 LTS and pnpm 12.29.
 
 ```bash
 cp .env.example .env
