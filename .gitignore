@@ -1,0 +1,24 @@
+.DS_Store
+.env
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
+htmlcov/
+.coverage
+
+# JavaScript
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Local runtime data
+.data/
+coverage/
