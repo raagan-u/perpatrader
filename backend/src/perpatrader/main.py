@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from perpatrader.api.desk import router as desk_router
 from perpatrader.api.market import router as market_router
 from perpatrader.api.runs import router as runs_router
 from perpatrader.config import Settings, get_settings
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.include_router(market_router)
     application.include_router(runs_router)
+    application.include_router(desk_router)
 
     @application.get("/health", response_model=HealthResponse, tags=["operations"])
     async def health() -> HealthResponse:

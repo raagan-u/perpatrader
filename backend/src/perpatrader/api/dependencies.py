@@ -4,10 +4,12 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from perpatrader.application.execution import ApprovalExecutionService
 from perpatrader.application.market_data import CollectMarketEvidenceService
 from perpatrader.application.pipeline import AgentPipelineService
 from perpatrader.application.preparation import PrepareRunService
 from perpatrader.application.runs import RunService
+from perpatrader.infrastructure.db.execution_repository import SqlAlchemyExecutionStore
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.db.pipeline_repository import SqlAlchemyPipelineStore
 from perpatrader.infrastructure.db.preparation_repository import SqlAlchemyRunPreparationWriter
@@ -49,4 +51,13 @@ def get_agent_pipeline_service(
         SqlAlchemyRunRepository(session),
         SqlAlchemyPipelineStore(session),
         request.app.state.model_provider,
+    )
+
+
+def get_execution_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ApprovalExecutionService:
+    return ApprovalExecutionService(
+        SqlAlchemyExecutionStore(session, model_profile=request.app.state.settings.model_profile)
     )

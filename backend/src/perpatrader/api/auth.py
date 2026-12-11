@@ -12,6 +12,8 @@ from perpatrader.domain.common import DomainModel
 class Capability(StrEnum):
     RUNS_READ = "runs:read"
     RUNS_CREATE = "runs:create"
+    TRADES_APPROVE = "trades:approve"
+    KILL_SWITCH_WRITE = "kill-switch:write"
 
 
 class Principal(DomainModel):
@@ -39,7 +41,14 @@ async def authenticated_principal(
         )
     return Principal(
         actor_id="default-trader",
-        capabilities=frozenset({Capability.RUNS_READ, Capability.RUNS_CREATE}),
+        capabilities=frozenset(
+            {
+                Capability.RUNS_READ,
+                Capability.RUNS_CREATE,
+                Capability.TRADES_APPROVE,
+                Capability.KILL_SWITCH_WRITE,
+            }
+        ),
     )
 
 

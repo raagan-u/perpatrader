@@ -374,6 +374,55 @@ class OrderRecord(Base):
     )
 
 
+class FillRecord(Base):
+    __tablename__ = "fills"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    fee: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    filled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PaperAccountRecord(Base):
+    __tablename__ = "paper_accounts"
+
+    actor_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    equity: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    available_margin: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    daily_pnl: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    kill_switch_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PaperPositionRecord(Base):
+    __tablename__ = "paper_positions"
+    __table_args__ = (
+        UniqueConstraint("actor_id", "symbol", name="uq_paper_position_actor_symbol"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    actor_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    entry_price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    mark_price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    liquidation_price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    unrealized_pnl: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    funding_paid: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    leverage: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RunEvent(Base):
     __tablename__ = "run_events"
     __table_args__ = (Index("ix_run_events_run_id_id", "run_id", "id"),)

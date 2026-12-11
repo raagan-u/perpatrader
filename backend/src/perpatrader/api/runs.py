@@ -12,8 +12,14 @@ from pydantic import AwareDatetime, Field, field_validator
 from perpatrader.api.auth import Capability, Principal, require_capability
 from perpatrader.api.dependencies import (
     get_agent_pipeline_service,
+    get_execution_service,
     get_prepare_run_service,
     get_run_service,
+)
+from perpatrader.application.execution import (
+    ApprovalCommand,
+    ApprovalExecutionService,
+    ApprovalResult,
 )
 from perpatrader.application.pipeline import AgentPipelineService, PipelineSnapshot
 from perpatrader.application.preparation import PrepareRunService, RunPreparationSnapshot
@@ -40,8 +46,10 @@ PrepareRunServiceDependency = Annotated[PrepareRunService, Depends(get_prepare_r
 AgentPipelineServiceDependency = Annotated[
     AgentPipelineService, Depends(get_agent_pipeline_service)
 ]
+ExecutionServiceDependency = Annotated[ApprovalExecutionService, Depends(get_execution_service)]
 ReadPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_READ))]
 CreatePrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_CREATE))]
+ApprovePrincipal = Annotated[Principal, Depends(require_capability(Capability.TRADES_APPROVE))]
 
 
 @router.post("", response_model=RunSnapshot, status_code=status.HTTP_201_CREATED)
@@ -108,6 +116,25 @@ async def analyze_run(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return result
+
+
+@router.post("/{run_id}/approval", response_model=ApprovalResult)
+async def decide_approval(
+    run_id: UUID,
+    body: ApprovalCommand,
+    principal: ApprovePrincipal,
+    service: ExecutionServiceDependency,
+) -> ApprovalResult:
+    try:
+        result = await service.decide(run_id, body, actor_id=principal.actor_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Approval ticket not found or no longer pending",
+        )
     return result
 
 

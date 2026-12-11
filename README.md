@@ -65,3 +65,7 @@ Preparation only selects records with `available_at <= as_of`. It persists the e
 Without `OPENROUTER_API_KEY`, analysis uses a visibly labelled deterministic demo provider so the
 workflow remains reviewable offline. Set the key and `OPENROUTER_MODEL` to use strict JSON-schema
 outputs through OpenRouter; every response is still validated and persisted before it can advance.
+
+The approval endpoint accepts `APPROVE` or `REJECT`; an optional lower `notional` creates a new
+immutable intent revision. Approval is not execution authority by itself: every approved revision
+must pass the code-only risk gate before the paper venue creates a fill.
