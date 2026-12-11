@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from perpatrader.api.desk import router as desk_router
@@ -27,6 +28,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await application.state.database.dispose()
 
     application = FastAPI(title="Perp Trading Desk API", version="0.1.0", lifespan=lifespan)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+    )
     application.state.settings = resolved_settings
     application.state.database = Database(
         resolved_settings.database_url, echo=resolved_settings.app_env == "development-sql"

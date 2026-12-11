@@ -20,6 +20,10 @@ make dev
 
 The default profile uses the paper network and needs no exchange or paid-model key. See `ARCHITECTURE.md` for the implementation contract and `DECISIONS.md` for the bounded trade-offs.
 
+Sign in to the local web desk with the value of `TRADER_API_TOKEN` (the Compose default is
+`local-dev-trader-token`). From there a reviewer can run the complete evidence → agents → approval
+→ risk gate → paper fill flow, then inspect the resulting position and fill under **Desk**.
+
 ## Workspace
 
 ```text
