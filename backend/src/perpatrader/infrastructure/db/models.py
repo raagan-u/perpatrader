@@ -14,6 +14,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
 )
@@ -207,6 +208,26 @@ class ReadinessCheckRecord(Base):
     source_id: Mapped[str | None] = mapped_column(String(256))
 
     run: Mapped[AnalysisRun] = relationship(back_populates="readiness_checks")
+
+
+class RunFeatureRecord(Base):
+    __tablename__ = "run_features"
+    __table_args__ = (
+        Index("ix_run_features_run_name", "run_id", "name"),
+        UniqueConstraint("run_id", "name", "version", name="uq_run_features_run_name_version"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    version: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(64), nullable=False)
+    value: Mapped[JSON] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class DecisionRecord(Base):

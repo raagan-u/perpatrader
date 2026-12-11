@@ -1,7 +1,19 @@
+from datetime import timedelta
+
+from pydantic import AwareDatetime
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from perpatrader.domain.market import CandleObservation, MarketEvidenceBatch
+from perpatrader.domain.market import (
+    BookLevel,
+    CandleObservation,
+    FundingObservation,
+    MarketEvidenceBatch,
+    OrderBookObservation,
+    PerpContextObservation,
+    PointInTimeMarketData,
+)
 from perpatrader.infrastructure.db.models import (
     FormingCandleObservation,
     FundingRateObservation,
@@ -108,3 +120,155 @@ class SqlAlchemyMarketDataRepository:
         ]
         statement = insert(model).values(values)
         await self.session.execute(statement.on_conflict_do_nothing(index_elements=["source_id"]))
+
+    async def load_as_of(
+        self, *, symbol: str, network: str, as_of: AwareDatetime
+    ) -> PointInTimeMarketData:
+        context = await self.session.scalar(
+            select(PerpMarketSnapshot)
+            .where(
+                PerpMarketSnapshot.symbol == symbol,
+                PerpMarketSnapshot.network == network,
+                PerpMarketSnapshot.available_at <= as_of,
+            )
+            .order_by(PerpMarketSnapshot.available_at.desc())
+            .limit(1)
+        )
+        book = await self.session.scalar(
+            select(OrderBookSnapshot)
+            .where(
+                OrderBookSnapshot.symbol == symbol,
+                OrderBookSnapshot.network == network,
+                OrderBookSnapshot.available_at <= as_of,
+            )
+            .order_by(OrderBookSnapshot.available_at.desc())
+            .limit(1)
+        )
+        candles = (
+            await self.session.scalars(
+                select(MarketCandle)
+                .where(
+                    MarketCandle.symbol == symbol,
+                    MarketCandle.network == network,
+                    MarketCandle.available_at <= as_of,
+                    MarketCandle.close_time > as_of - timedelta(days=30),
+                )
+                .order_by(MarketCandle.open_time)
+            )
+        ).all()
+        forming = await self.session.scalar(
+            select(FormingCandleObservation)
+            .where(
+                FormingCandleObservation.symbol == symbol,
+                FormingCandleObservation.network == network,
+                FormingCandleObservation.available_at <= as_of,
+                FormingCandleObservation.open_time <= as_of,
+                FormingCandleObservation.close_time > as_of,
+            )
+            .order_by(FormingCandleObservation.available_at.desc())
+            .limit(1)
+        )
+        funding = (
+            await self.session.scalars(
+                select(FundingRateObservation)
+                .where(
+                    FundingRateObservation.symbol == symbol,
+                    FundingRateObservation.network == network,
+                    FundingRateObservation.available_at <= as_of,
+                    FundingRateObservation.event_time >= as_of - timedelta(days=30),
+                )
+                .order_by(FundingRateObservation.event_time)
+            )
+        ).all()
+        baseline_target = as_of - timedelta(hours=24)
+        baseline_candidates = (
+            await self.session.scalars(
+                select(PerpMarketSnapshot).where(
+                    PerpMarketSnapshot.symbol == symbol,
+                    PerpMarketSnapshot.network == network,
+                    PerpMarketSnapshot.available_at <= as_of,
+                    PerpMarketSnapshot.observed_at >= baseline_target - timedelta(hours=1),
+                    PerpMarketSnapshot.observed_at <= baseline_target + timedelta(hours=1),
+                )
+            )
+        ).all()
+        baseline = min(
+            baseline_candidates,
+            key=lambda item: abs(item.observed_at - baseline_target),
+            default=None,
+        )
+        return PointInTimeMarketData(
+            source="HYPERLIQUID",
+            network=network,
+            symbol=symbol,
+            as_of=as_of,
+            candles=tuple(_candle_observation(item, is_final=True) for item in candles),
+            forming_candle=(
+                _candle_observation(forming, is_final=False) if forming is not None else None
+            ),
+            funding=tuple(_funding_observation(item) for item in funding),
+            context=_context_observation(context) if context is not None else None,
+            oi_baseline=_context_observation(baseline) if baseline is not None else None,
+            order_book=_book_observation(book) if book is not None else None,
+        )
+
+
+def _candle_observation(
+    row: MarketCandle | FormingCandleObservation, *, is_final: bool
+) -> CandleObservation:
+    return CandleObservation(
+        source_id=row.source_id,
+        symbol=row.symbol,
+        interval=row.interval,
+        open_time=row.open_time,
+        close_time=row.close_time,
+        available_at=row.available_at,
+        ingested_at=row.ingested_at,
+        open=row.open,
+        high=row.high,
+        low=row.low,
+        close=row.close,
+        volume=row.volume,
+        trade_count=row.trade_count,
+        is_final=is_final,
+    )
+
+
+def _funding_observation(row: FundingRateObservation) -> FundingObservation:
+    return FundingObservation(
+        source_id=row.source_id,
+        symbol=row.symbol,
+        event_time=row.event_time,
+        available_at=row.available_at,
+        ingested_at=row.ingested_at,
+        rate=row.rate,
+        premium=row.premium,
+    )
+
+
+def _context_observation(row: PerpMarketSnapshot) -> PerpContextObservation:
+    return PerpContextObservation(
+        source_id=row.source_id,
+        symbol=row.symbol,
+        observed_at=row.observed_at,
+        available_at=row.available_at,
+        ingested_at=row.ingested_at,
+        mark_price=row.mark_price,
+        oracle_price=row.oracle_price,
+        mid_price=row.mid_price,
+        funding_rate=row.funding_rate,
+        open_interest=row.open_interest,
+        day_notional_volume=row.day_notional_volume,
+    )
+
+
+def _book_observation(row: OrderBookSnapshot) -> OrderBookObservation:
+    return OrderBookObservation(
+        source_id=row.source_id,
+        symbol=row.symbol,
+        observed_at=row.observed_at,
+        available_at=row.available_at,
+        ingested_at=row.ingested_at,
+        bids=tuple(BookLevel.model_validate(level) for level in row.bids),
+        asks=tuple(BookLevel.model_validate(level) for level in row.asks),
+    )

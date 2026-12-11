@@ -38,12 +38,19 @@ async def test_store_market_batch_is_idempotent() -> None:
             repository = SqlAlchemyMarketDataRepository(session)
             await repository.store(batch)
             await repository.store(batch)
+            point_in_time = await repository.load_as_of(
+                symbol="BTC", network="MAINNET", as_of=batch.collected_at
+            )
 
             assert await _count(session, MarketCandle, "test:candle:final") == 1
             assert await _count(session, FormingCandleObservation, "test:candle:forming") == 1
             assert await _count(session, FundingRateObservation, "test:funding") == 1
             assert await _count(session, PerpMarketSnapshot, "test:context") == 1
             assert await _count(session, OrderBookSnapshot, "test:book") == 1
+            assert [item.source_id for item in point_in_time.candles] == ["test:candle:final"]
+            assert point_in_time.forming_candle is not None
+            assert point_in_time.context is not None
+            assert point_in_time.context.source_id == "test:context"
     finally:
         async with database.session_factory() as cleanup:
             for model in (

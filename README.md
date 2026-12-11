@@ -45,3 +45,16 @@ The authenticated market collector uses Hyperliquid's official Python SDK. A col
 curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
   http://localhost:8000/api/v1/market/BTC/collect
 ```
+
+For the current vertical slice, collect first so the run's later `as_of` can legitimately reference the observations. Then create and prepare the run:
+
+```bash
+RUN_ID=$(curl -s -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbol":"BTC"}' \
+  http://localhost:8000/api/v1/runs | jq -r .id)
+
+curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  "http://localhost:8000/api/v1/runs/$RUN_ID/prepare"
+```
+
+Preparation only selects records with `available_at <= as_of`. It persists the evidence references, every readiness check and `crowding_score_v1`; missing or stale critical evidence closes the run as `NO_DECISION` before any model is called.

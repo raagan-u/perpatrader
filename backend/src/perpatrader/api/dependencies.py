@@ -5,8 +5,10 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from perpatrader.application.market_data import CollectMarketEvidenceService
+from perpatrader.application.preparation import PrepareRunService
 from perpatrader.application.runs import RunService
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
+from perpatrader.infrastructure.db.preparation_repository import SqlAlchemyRunPreparationWriter
 from perpatrader.infrastructure.db.run_repository import SqlAlchemyRunRepository
 
 
@@ -27,3 +29,11 @@ def get_market_evidence_service(
         request.app.state.market_source,
         SqlAlchemyMarketDataRepository(session),
     )
+
+
+def get_prepare_run_service(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PrepareRunService:
+    runs = SqlAlchemyRunRepository(session)
+    market = SqlAlchemyMarketDataRepository(session)
+    return PrepareRunService(runs, market, SqlAlchemyRunPreparationWriter(session))

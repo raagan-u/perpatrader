@@ -10,7 +10,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, Field, field_validator
 
 from perpatrader.api.auth import Capability, Principal, require_capability
-from perpatrader.api.dependencies import get_run_service
+from perpatrader.api.dependencies import get_prepare_run_service, get_run_service
+from perpatrader.application.preparation import PrepareRunService, RunPreparationSnapshot
 from perpatrader.application.runs import CreateRunCommand, RunEventSnapshot, RunService, RunSnapshot
 from perpatrader.domain.common import DomainModel
 
@@ -30,6 +31,7 @@ class CreateRunRequest(DomainModel):
 
 
 RunServiceDependency = Annotated[RunService, Depends(get_run_service)]
+PrepareRunServiceDependency = Annotated[PrepareRunService, Depends(get_prepare_run_service)]
 ReadPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_READ))]
 CreatePrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_CREATE))]
 
@@ -62,6 +64,18 @@ async def list_runs(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> tuple[RunSnapshot, ...]:
     return await service.list(limit=limit)
+
+
+@router.post("/{run_id}/prepare", response_model=RunPreparationSnapshot)
+async def prepare_run(
+    run_id: UUID,
+    principal: CreatePrincipal,
+    service: PrepareRunServiceDependency,
+) -> RunPreparationSnapshot:
+    prepared = await service.prepare(run_id, actor_id=principal.actor_id)
+    if prepared is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return prepared
 
 
 @router.get("/{run_id}", response_model=RunSnapshot)

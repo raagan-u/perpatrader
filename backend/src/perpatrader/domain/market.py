@@ -82,9 +82,28 @@ class MarketEvidenceBatch(DomainModel):
         return next((candle for candle in reversed(self.candles) if not candle.is_final), None)
 
 
+class PointInTimeMarketData(DomainModel):
+    source: str
+    network: str
+    symbol: str
+    as_of: AwareDatetime
+    candles: tuple[CandleObservation, ...]
+    forming_candle: CandleObservation | None
+    funding: tuple[FundingObservation, ...]
+    context: PerpContextObservation | None
+    oi_baseline: PerpContextObservation | None
+    order_book: OrderBookObservation | None
+
+
 class HistoricalMarketSource(Protocol):
     async def collect(self, symbol: str) -> MarketEvidenceBatch: ...
 
 
 class MarketDataRepository(Protocol):
     async def store(self, batch: MarketEvidenceBatch) -> None: ...
+
+
+class PointInTimeMarketRepository(Protocol):
+    async def load_as_of(
+        self, *, symbol: str, network: str, as_of: AwareDatetime
+    ) -> PointInTimeMarketData: ...
