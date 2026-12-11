@@ -27,6 +27,8 @@ class ExecutionCandidate(DomainModel):
     mark_price: Decimal
     market_available_at: datetime
     daily_pnl: Decimal
+    current_position_notional: Decimal = Field(ge=0)
+    total_exposure: Decimal = Field(ge=0)
     account_available_at: datetime
     kill_switch_active: bool
 
@@ -132,6 +134,8 @@ class ApprovalExecutionService:
             network=Network.PAPER,
             allowed_symbols=frozenset({"BTC", "ETH", "SOL"}),
             max_order_notional=Decimal("5000"),
+            max_position_notional=Decimal("10000"),
+            max_total_exposure=Decimal("25000"),
             max_leverage=3,
             max_daily_loss=Decimal("2000"),
             max_price_deviation_bps=Decimal("50"),
@@ -147,6 +151,8 @@ class ApprovalExecutionService:
                 market_available_at=candidate.market_available_at,
                 account_available_at=candidate.account_available_at,
                 daily_pnl=candidate.daily_pnl,
+                current_position_notional=candidate.current_position_notional,
+                total_exposure=candidate.total_exposure,
                 kill_switch_active=candidate.kill_switch_active,
                 approval_valid=True,
             ),

@@ -16,7 +16,7 @@ from perpatrader.application.execution import (
     DeskSnapshot,
     ExecutionCandidate,
 )
-from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
+from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce, client_order_id
 from perpatrader.domain.risk import GateDecision, Network
 from perpatrader.infrastructure.db.models import (
     AnalysisRun,
@@ -60,11 +60,21 @@ class SqlAlchemyExecutionStore:
         if intent_row is None or context is None:
             return None
         account = await self._account(actor_id, refresh=True)
+        positions = (
+            await self.session.scalars(
+                select(PaperPositionRecord).where(PaperPositionRecord.actor_id == actor_id)
+            )
+        ).all()
+        notionals = {
+            position.symbol: abs(position.quantity * position.mark_price) for position in positions
+        }
         return ExecutionCandidate(
             intent=_intent(intent_row),
             mark_price=Decimal(str(context.payload["mark_price"])),
             market_available_at=context.available_at,
             daily_pnl=account.daily_pnl,
+            current_position_notional=notionals.get(intent_row.symbol, Decimal("0")),
+            total_exposure=sum(notionals.values(), start=Decimal("0")),
             account_available_at=account.updated_at,
             kill_switch_active=account.kill_switch_active,
         )
@@ -161,7 +171,7 @@ class SqlAlchemyExecutionStore:
                 intent_id=intent.intent_id,
                 state="FILLED",
                 purpose="ENTRY",
-                client_order_id=f"paper-{intent.intent_id}",
+                client_order_id=client_order_id(intent=intent, network=Network.PAPER),
                 venue_order_id=f"paper-{uuid4()}",
                 submitted_payload=intent.model_dump(mode="json"),
             )

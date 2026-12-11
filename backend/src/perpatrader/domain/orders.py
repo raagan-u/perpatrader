@@ -1,5 +1,6 @@
-from decimal import Decimal
+from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from enum import StrEnum
+from hashlib import sha256
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, model_validator
@@ -32,7 +33,7 @@ class OrderIntent(DomainModel):
     order_type: OrderType
     limit_price: Decimal = Field(gt=0)
     leverage: int = Field(ge=1)
-    stop_loss: Decimal = Field(gt=0)
+    stop_loss: Decimal | None = Field(default=None, gt=0)
     take_profit: Decimal = Field(gt=0)
     reduce_only: bool
     time_in_force: TimeInForce
@@ -41,10 +42,90 @@ class OrderIntent(DomainModel):
 
     @model_validator(mode="after")
     def validate_price_geometry(self) -> "OrderIntent":
-        if self.side is Side.BUY and not (self.stop_loss < self.limit_price < self.take_profit):
-            raise ValueError("BUY requires stop_loss < limit_price < take_profit")
-        if self.side is Side.SELL and not (self.take_profit < self.limit_price < self.stop_loss):
-            raise ValueError("SELL requires take_profit < limit_price < stop_loss")
+        if self.stop_loss is not None:
+            if self.side is Side.BUY and not (self.stop_loss < self.limit_price < self.take_profit):
+                raise ValueError("BUY requires stop_loss < limit_price < take_profit")
+            if self.side is Side.SELL and not (
+                self.take_profit < self.limit_price < self.stop_loss
+            ):
+                raise ValueError("SELL requires take_profit < limit_price < stop_loss")
         if self.time_in_force is TimeInForce.ALO and self.reduce_only:
             raise ValueError("reduce-only protection cannot use post-only ALO")
         return self
+
+
+class OrderState(StrEnum):
+    INTENT = "INTENT"
+    CHECKED = "CHECKED"
+    SUBMITTED = "SUBMITTED"
+    ACKNOWLEDGED = "ACKNOWLEDGED"
+    PARTIALLY_FILLED = "PARTIALLY_FILLED"
+    FILLED = "FILLED"
+    CANCELLED = "CANCELLED"
+    REJECTED = "REJECTED"
+    EXPIRED = "EXPIRED"
+
+
+_ALLOWED_TRANSITIONS: dict[OrderState, frozenset[OrderState]] = {
+    OrderState.INTENT: frozenset({OrderState.CHECKED, OrderState.REJECTED}),
+    OrderState.CHECKED: frozenset({OrderState.SUBMITTED, OrderState.REJECTED}),
+    OrderState.SUBMITTED: frozenset(
+        {OrderState.ACKNOWLEDGED, OrderState.REJECTED, OrderState.EXPIRED}
+    ),
+    OrderState.ACKNOWLEDGED: frozenset(
+        {
+            OrderState.PARTIALLY_FILLED,
+            OrderState.FILLED,
+            OrderState.CANCELLED,
+            OrderState.REJECTED,
+            OrderState.EXPIRED,
+        }
+    ),
+    OrderState.PARTIALLY_FILLED: frozenset(
+        {OrderState.PARTIALLY_FILLED, OrderState.FILLED, OrderState.CANCELLED, OrderState.EXPIRED}
+    ),
+    OrderState.FILLED: frozenset(),
+    OrderState.CANCELLED: frozenset(),
+    OrderState.REJECTED: frozenset(),
+    OrderState.EXPIRED: frozenset(),
+}
+
+
+def transition_order(current: OrderState, target: OrderState) -> OrderState:
+    if target not in _ALLOWED_TRANSITIONS[current]:
+        raise ValueError(f"invalid order transition: {current.value} -> {target.value}")
+    return target
+
+
+class VenueRules(DomainModel):
+    tick_size: Decimal = Field(gt=0)
+    lot_size: Decimal = Field(gt=0)
+    minimum_notional: Decimal = Field(gt=0)
+
+
+class NormalizedOrder(DomainModel):
+    price: Decimal = Field(gt=0)
+    quantity: Decimal = Field(gt=0)
+    notional: Decimal = Field(gt=0)
+
+
+def normalize_order(*, intent: OrderIntent, rules: VenueRules) -> NormalizedOrder:
+    price_rounding = ROUND_DOWN if intent.side is Side.BUY else ROUND_UP
+    price = (intent.limit_price / rules.tick_size).to_integral_value(
+        rounding=price_rounding
+    ) * rules.tick_size
+    raw_quantity = intent.notional / price
+    quantity = (raw_quantity / rules.lot_size).to_integral_value(
+        rounding=ROUND_DOWN
+    ) * rules.lot_size
+    notional = price * quantity
+    if quantity <= 0 or notional < rules.minimum_notional:
+        raise ValueError("rounded order is below the venue minimum notional")
+    return NormalizedOrder(price=price, quantity=quantity, notional=notional)
+
+
+def client_order_id(*, intent: OrderIntent, network: str) -> str:
+    """Stable retry key scoped to an immutable intent revision and execution network."""
+
+    material = f"{network.upper()}:{intent.intent_id}:{intent.revision}".encode()
+    return f"pt-{sha256(material).hexdigest()[:40]}"

@@ -37,16 +37,14 @@ async def test_store_market_batch_is_idempotent() -> None:
         async with database.session_factory() as session:
             repository = SqlAlchemyMarketDataRepository(session)
             await repository.store(batch)
+            first_counts = await _row_counts(session)
             await repository.store(batch)
+            second_counts = await _row_counts(session)
             point_in_time = await repository.load_as_of(
-                symbol="BTC", network="MAINNET", as_of=batch.collected_at
+                symbol="TSTBTC", network="MAINNET", as_of=batch.collected_at
             )
 
-            assert await _count(session, MarketCandle, "test:candle:final") == 1
-            assert await _count(session, FormingCandleObservation, "test:candle:forming") == 1
-            assert await _count(session, FundingRateObservation, "test:funding") == 1
-            assert await _count(session, PerpMarketSnapshot, "test:context") == 1
-            assert await _count(session, OrderBookSnapshot, "test:book") == 1
+            assert first_counts == second_counts == (1, 1, 1, 1, 1)
             assert [item.source_id for item in point_in_time.candles] == ["test:candle:final"]
             assert point_in_time.forming_candle is not None
             assert point_in_time.context is not None
@@ -72,10 +70,20 @@ async def _count(session: object, model: object, source_id: str) -> int:
     return int(value or 0)
 
 
+async def _row_counts(session: object) -> tuple[int, int, int, int, int]:
+    return (
+        await _count(session, MarketCandle, "test:candle:final"),
+        await _count(session, FormingCandleObservation, "test:candle:forming"),
+        await _count(session, FundingRateObservation, "test:funding"),
+        await _count(session, PerpMarketSnapshot, "test:context"),
+        await _count(session, OrderBookSnapshot, "test:book"),
+    )
+
+
 def _batch() -> MarketEvidenceBatch:
     now = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
     shared_candle = {
-        "symbol": "BTC",
+        "symbol": "TSTBTC",
         "interval": "15m",
         "open": Decimal("99900"),
         "high": Decimal("100100"),
@@ -88,7 +96,7 @@ def _batch() -> MarketEvidenceBatch:
     return MarketEvidenceBatch(
         source="HYPERLIQUID",
         network="MAINNET",
-        symbol="BTC",
+        symbol="TSTBTC",
         collected_at=now,
         candles=(
             CandleObservation(
@@ -111,7 +119,7 @@ def _batch() -> MarketEvidenceBatch:
         funding=(
             FundingObservation(
                 source_id="test:funding",
-                symbol="BTC",
+                symbol="TSTBTC",
                 event_time=now,
                 available_at=now,
                 ingested_at=now,
@@ -121,7 +129,7 @@ def _batch() -> MarketEvidenceBatch:
         ),
         context=PerpContextObservation(
             source_id="test:context",
-            symbol="BTC",
+            symbol="TSTBTC",
             observed_at=now,
             available_at=now,
             ingested_at=now,
@@ -134,7 +142,7 @@ def _batch() -> MarketEvidenceBatch:
         ),
         order_book=OrderBookObservation(
             source_id="test:book",
-            symbol="BTC",
+            symbol="TSTBTC",
             observed_at=now,
             available_at=now,
             ingested_at=now,

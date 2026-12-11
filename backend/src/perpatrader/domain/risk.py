@@ -18,11 +18,14 @@ class GateCode(StrEnum):
     SYMBOL = "SYMBOL"
     OPERATING_STATE = "OPERATING_STATE"
     ORDER_NOTIONAL = "ORDER_NOTIONAL"
+    POSITION_NOTIONAL = "POSITION_NOTIONAL"
+    TOTAL_EXPOSURE = "TOTAL_EXPOSURE"
     LEVERAGE = "LEVERAGE"
     DAILY_LOSS = "DAILY_LOSS"
     MARKET_FRESHNESS = "MARKET_FRESHNESS"
     ACCOUNT_FRESHNESS = "ACCOUNT_FRESHNESS"
     PRICE_BAND = "PRICE_BAND"
+    MANDATORY_STOP = "MANDATORY_STOP"
     APPROVAL = "APPROVAL"
 
 
@@ -31,6 +34,8 @@ class RiskLimits(DomainModel):
     network: Network
     allowed_symbols: frozenset[str]
     max_order_notional: Decimal = Field(gt=0)
+    max_position_notional: Decimal = Field(gt=0)
+    max_total_exposure: Decimal = Field(gt=0)
     max_leverage: int = Field(ge=1)
     max_daily_loss: Decimal = Field(gt=0)
     max_price_deviation_bps: Decimal = Field(ge=0)
@@ -45,6 +50,8 @@ class RiskContext(DomainModel):
     market_available_at: AwareDatetime
     account_available_at: AwareDatetime
     daily_pnl: Decimal
+    current_position_notional: Decimal = Field(ge=0)
+    total_exposure: Decimal = Field(ge=0)
     kill_switch_active: bool = False
     system_halted: bool = False
     user_suspended: bool = False
@@ -84,6 +91,8 @@ class RiskGate:
             not (context.kill_switch_active or context.system_halted or context.user_suspended)
             or intent.reduce_only
         )
+        projected_position = context.current_position_notional + intent.notional
+        projected_exposure = context.total_exposure + intent.notional
 
         checks = (
             self._check(
@@ -101,6 +110,18 @@ class RiskGate:
                 intent.notional <= limits.max_order_notional or intent.reduce_only,
                 decimal_text(intent.notional),
                 decimal_text(limits.max_order_notional),
+            ),
+            self._check(
+                GateCode.POSITION_NOTIONAL,
+                projected_position <= limits.max_position_notional or intent.reduce_only,
+                decimal_text(projected_position),
+                decimal_text(limits.max_position_notional),
+            ),
+            self._check(
+                GateCode.TOTAL_EXPOSURE,
+                projected_exposure <= limits.max_total_exposure or intent.reduce_only,
+                decimal_text(projected_exposure),
+                decimal_text(limits.max_total_exposure),
             ),
             self._check(
                 GateCode.LEVERAGE,
@@ -131,6 +152,12 @@ class RiskGate:
                 deviation_bps <= limits.max_price_deviation_bps,
                 decimal_text(deviation_bps),
                 decimal_text(limits.max_price_deviation_bps),
+            ),
+            self._check(
+                GateCode.MANDATORY_STOP,
+                intent.reduce_only or intent.stop_loss is not None,
+                "present" if intent.stop_loss is not None else "missing",
+                "required for opening orders",
             ),
             self._check(GateCode.APPROVAL, context.approval_valid, str(context.approval_valid)),
         )

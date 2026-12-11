@@ -43,6 +43,8 @@ class FakeStore:
             mark_price=Decimal("50000"),
             market_available_at=now,
             daily_pnl=Decimal("0"),
+            current_position_notional=Decimal("0"),
+            total_exposure=Decimal("0"),
             account_available_at=now,
             kill_switch_active=killed,
         )
