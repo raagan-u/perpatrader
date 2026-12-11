@@ -17,11 +17,11 @@ migration-check:
 	uv run --project backend alembic -c backend/alembic.ini check
 
 test:
-	uv run --project backend pytest
+	uv run --project backend pytest -c backend/pyproject.toml
 	pnpm --dir web typecheck
 
 integration:
-	uv run --project backend pytest -m integration
+	uv run --project backend pytest -c backend/pyproject.toml -m integration
 
 lint:
 	uv run --project backend ruff check .

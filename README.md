@@ -27,7 +27,7 @@ backend/   FastAPI application and domain packages
 web/       Next.js application
 ```
 
-Run backend tests with `uv run --project backend pytest` and frontend type checks with `pnpm --dir web typecheck`.
+Run backend tests with `uv run --project backend pytest -c backend/pyproject.toml` and frontend type checks with `pnpm --dir web typecheck`.
 
 Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The default URL targets the Compose PostgreSQL service from the host; containers receive the internal `db` hostname through `compose.yaml`.
 
@@ -37,4 +37,11 @@ Run endpoints require `Authorization: Bearer $TRADER_API_TOKEN`; health remains 
 curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"symbol":"BTC"}' http://localhost:8000/api/v1/runs
+```
+
+The authenticated market collector uses Hyperliquid's official Python SDK. A collection stores 30 days of 15-minute candles and funding plus the current perp context and top-20 L2 book. Completed candles and forming-candle revisions are intentionally stored separately.
+
+```bash
+curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  http://localhost:8000/api/v1/market/BTC/collect
 ```

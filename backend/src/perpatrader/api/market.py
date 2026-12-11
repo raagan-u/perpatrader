@@ -1,0 +1,64 @@
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, status
+from pydantic import AwareDatetime
+
+from perpatrader.api.auth import Capability, Principal, require_capability
+from perpatrader.api.dependencies import get_market_evidence_service
+from perpatrader.application.market_data import CollectMarketEvidenceService
+from perpatrader.domain.common import DomainModel
+
+router = APIRouter(prefix="/api/v1/market", tags=["market-data"])
+
+
+class MarketCollectionResponse(DomainModel):
+    source: str
+    network: str
+    symbol: str
+    collected_at: AwareDatetime
+    completed_candles: int
+    has_forming_candle: bool
+    funding_observations: int
+    mark_price: Decimal
+    oracle_price: Decimal
+    funding_rate: Decimal
+    open_interest: Decimal
+    best_bid: Decimal | None
+    best_ask: Decimal | None
+
+
+MarketServiceDependency = Annotated[
+    CollectMarketEvidenceService, Depends(get_market_evidence_service)
+]
+CollectPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_CREATE))]
+
+
+@router.post(
+    "/{symbol}/collect",
+    response_model=MarketCollectionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def collect_market_evidence(
+    symbol: Annotated[str, Path(pattern=r"^(BTC|ETH|SOL)$")],
+    _principal: CollectPrincipal,
+    service: MarketServiceDependency,
+) -> MarketCollectionResponse:
+    batch = await service.collect(symbol)
+    best_bid = batch.order_book.bids[0].price if batch.order_book.bids else None
+    best_ask = batch.order_book.asks[0].price if batch.order_book.asks else None
+    return MarketCollectionResponse(
+        source=batch.source,
+        network=batch.network,
+        symbol=batch.symbol,
+        collected_at=batch.collected_at,
+        completed_candles=len(batch.completed_candles),
+        has_forming_candle=batch.forming_candle is not None,
+        funding_observations=len(batch.funding),
+        mark_price=batch.context.mark_price,
+        oracle_price=batch.context.oracle_price,
+        funding_rate=batch.context.funding_rate,
+        open_interest=batch.context.open_interest,
+        best_bid=best_bid,
+        best_ask=best_ask,
+    )

@@ -4,7 +4,9 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from perpatrader.application.market_data import CollectMarketEvidenceService
 from perpatrader.application.runs import RunService
+from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.db.run_repository import SqlAlchemyRunRepository
 
 
@@ -15,3 +17,13 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 def get_run_service(session: Annotated[AsyncSession, Depends(get_session)]) -> RunService:
     return RunService(SqlAlchemyRunRepository(session))
+
+
+def get_market_evidence_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CollectMarketEvidenceService:
+    return CollectMarketEvidenceService(
+        request.app.state.market_source,
+        SqlAlchemyMarketDataRepository(session),
+    )

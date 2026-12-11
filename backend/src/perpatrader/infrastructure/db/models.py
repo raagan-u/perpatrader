@@ -25,6 +25,114 @@ from perpatrader.infrastructure.db.base import Base
 JSON = dict[str, Any]
 
 
+class MarketCandle(Base):
+    __tablename__ = "market_candles"
+    __table_args__ = (
+        Index("ix_market_candles_lookup", "network", "symbol", "interval", "open_time"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source_id: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    network: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False)
+    open_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    close_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    open: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    high: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    low: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    close: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    volume: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    trade_count: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class FormingCandleObservation(Base):
+    __tablename__ = "forming_candle_observations"
+    __table_args__ = (
+        Index(
+            "ix_forming_candles_lookup",
+            "network",
+            "symbol",
+            "interval",
+            "available_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source_id: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    network: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False)
+    open_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    close_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    open: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    high: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    low: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    close: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    volume: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    trade_count: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class FundingRateObservation(Base):
+    __tablename__ = "funding_rate_observations"
+    __table_args__ = (Index("ix_funding_rates_lookup", "network", "symbol", "event_time"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source_id: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    network: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    rate: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    premium: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+
+
+class PerpMarketSnapshot(Base):
+    __tablename__ = "perp_market_snapshots"
+    __table_args__ = (
+        Index("ix_perp_market_snapshots_lookup", "network", "symbol", "available_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source_id: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    network: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    mark_price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    oracle_price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    mid_price: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    funding_rate: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    open_interest: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    day_notional_volume: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+
+
+class OrderBookSnapshot(Base):
+    __tablename__ = "orderbook_snapshots"
+    __table_args__ = (Index("ix_orderbook_snapshots_lookup", "network", "symbol", "available_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source_id: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    network: Mapped[str] = mapped_column(String(16), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    bids: Mapped[list[JSON]] = mapped_column(JSONB, nullable=False)
+    asks: Mapped[list[JSON]] = mapped_column(JSONB, nullable=False)
+
+
 class AnalysisRun(Base):
     __tablename__ = "analysis_runs"
     __table_args__ = (

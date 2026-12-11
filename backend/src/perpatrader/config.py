@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     execution_network: str = "paper"
     model_profile: str = "free"
     trader_api_token: str = Field(default="dev-trader-token", min_length=16)
+    hyperliquid_api_url: str = "https://api.hyperliquid.xyz"
+    hyperliquid_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
 
     @model_validator(mode="after")
     def reject_development_token_in_production(self) -> "Settings":
