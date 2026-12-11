@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = "postgresql+asyncpg://perpatrader:perpatrader@localhost:5432/perpatrader"
     execution_network: str = "paper"
-    model_profile: str = "free"
+    model_profile: str = "demo"
     openrouter_api_key: str | None = None
     openrouter_model: str = "openai/gpt-4o-mini"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"

@@ -119,6 +119,8 @@ class SqlAlchemyExecutionStore:
         run = await self._locked_run(run_id)
         if intent.intent_id != candidate.intent.intent_id:
             self.session.add(_intent_record(run_id, intent))
+            # Flush the immutable revision before approval/gate rows reference it.
+            await self.session.flush()
         approval = ApprovalRecord(
             run_id=run_id,
             intent_id=intent.intent_id,
@@ -163,6 +165,8 @@ class SqlAlchemyExecutionStore:
                 venue_order_id=f"paper-{uuid4()}",
                 submitted_payload=intent.model_dump(mode="json"),
             )
+            self.session.add(order)
+            await self.session.flush()
             quantity = intent.notional / intent.limit_price
             fee = intent.notional * TAKER_FEE_RATE
             fill = FillRecord(
@@ -213,7 +217,7 @@ class SqlAlchemyExecutionStore:
                     },
                 )
             )
-            self.session.add_all([order, fill])
+            self.session.add(fill)
             order_id, fill_id = order.id, fill.id
             run.status = "FILLED"
             run.proposal_disposition = "EXECUTED"

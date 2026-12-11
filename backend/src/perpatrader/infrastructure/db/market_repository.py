@@ -24,6 +24,8 @@ from perpatrader.infrastructure.db.models import (
 
 
 class SqlAlchemyMarketDataRepository:
+    _INSERT_BATCH_SIZE = 1_000
+
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
@@ -118,8 +120,13 @@ class SqlAlchemyMarketDataRepository:
             }
             for candle in candles
         ]
-        statement = insert(model).values(values)
-        await self.session.execute(statement.on_conflict_do_nothing(index_elements=["source_id"]))
+        # asyncpg caps a statement at 32,767 bound parameters. Thirty days of
+        # 15-minute candles exceed that limit, so keep bulk inserts comfortably below it.
+        for offset in range(0, len(values), self._INSERT_BATCH_SIZE):
+            statement = insert(model).values(values[offset : offset + self._INSERT_BATCH_SIZE])
+            await self.session.execute(
+                statement.on_conflict_do_nothing(index_elements=["source_id"])
+            )
 
     async def load_as_of(
         self, *, symbol: str, network: str, as_of: AwareDatetime
