@@ -10,7 +10,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, Field, field_validator
 
 from perpatrader.api.auth import Capability, Principal, require_capability
-from perpatrader.api.dependencies import get_prepare_run_service, get_run_service
+from perpatrader.api.dependencies import (
+    get_agent_pipeline_service,
+    get_prepare_run_service,
+    get_run_service,
+)
+from perpatrader.application.pipeline import AgentPipelineService, PipelineSnapshot
 from perpatrader.application.preparation import PrepareRunService, RunPreparationSnapshot
 from perpatrader.application.runs import CreateRunCommand, RunEventSnapshot, RunService, RunSnapshot
 from perpatrader.domain.common import DomainModel
@@ -32,6 +37,9 @@ class CreateRunRequest(DomainModel):
 
 RunServiceDependency = Annotated[RunService, Depends(get_run_service)]
 PrepareRunServiceDependency = Annotated[PrepareRunService, Depends(get_prepare_run_service)]
+AgentPipelineServiceDependency = Annotated[
+    AgentPipelineService, Depends(get_agent_pipeline_service)
+]
 ReadPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_READ))]
 CreatePrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_CREATE))]
 
@@ -86,6 +94,21 @@ async def get_run(
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
     return run
+
+
+@router.post("/{run_id}/analyze", response_model=PipelineSnapshot)
+async def analyze_run(
+    run_id: UUID,
+    principal: CreatePrincipal,
+    service: AgentPipelineServiceDependency,
+) -> PipelineSnapshot:
+    try:
+        result = await service.execute(run_id, actor_id=principal.actor_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return result
 
 
 @router.get("/{run_id}/events")

@@ -230,6 +230,29 @@ class RunFeatureRecord(Base):
     )
 
 
+class AgentArtifactRecord(Base):
+    __tablename__ = "agent_artifacts"
+    __table_args__ = (
+        UniqueConstraint("run_id", "role", name="uq_agent_artifacts_run_role"),
+        Index("ix_agent_artifacts_run_created", "run_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False, default=0)
+    artifact: Mapped[JSON] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class DecisionRecord(Base):
     __tablename__ = "decisions"
     __table_args__ = (CheckConstraint("confidence BETWEEN 0 AND 100", name="confidence_range"),)

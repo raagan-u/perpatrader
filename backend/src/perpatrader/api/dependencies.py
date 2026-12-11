@@ -5,9 +5,11 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from perpatrader.application.market_data import CollectMarketEvidenceService
+from perpatrader.application.pipeline import AgentPipelineService
 from perpatrader.application.preparation import PrepareRunService
 from perpatrader.application.runs import RunService
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
+from perpatrader.infrastructure.db.pipeline_repository import SqlAlchemyPipelineStore
 from perpatrader.infrastructure.db.preparation_repository import SqlAlchemyRunPreparationWriter
 from perpatrader.infrastructure.db.run_repository import SqlAlchemyRunRepository
 
@@ -37,3 +39,14 @@ def get_prepare_run_service(
     runs = SqlAlchemyRunRepository(session)
     market = SqlAlchemyMarketDataRepository(session)
     return PrepareRunService(runs, market, SqlAlchemyRunPreparationWriter(session))
+
+
+def get_agent_pipeline_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> AgentPipelineService:
+    return AgentPipelineService(
+        SqlAlchemyRunRepository(session),
+        SqlAlchemyPipelineStore(session),
+        request.app.state.model_provider,
+    )

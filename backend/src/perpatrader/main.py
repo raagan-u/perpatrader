@@ -9,6 +9,7 @@ from perpatrader.api.runs import router as runs_router
 from perpatrader.config import Settings, get_settings
 from perpatrader.infrastructure.db import Database
 from perpatrader.infrastructure.hyperliquid import HyperliquidMarketSource
+from perpatrader.infrastructure.models import DemoStructuredProvider, OpenRouterStructuredProvider
 
 
 class HealthResponse(BaseModel):
@@ -33,6 +34,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         base_url=resolved_settings.hyperliquid_api_url,
         network="MAINNET",
         timeout_seconds=resolved_settings.hyperliquid_timeout_seconds,
+    )
+    application.state.model_provider = (
+        OpenRouterStructuredProvider(
+            api_key=resolved_settings.openrouter_api_key,
+            model=resolved_settings.openrouter_model,
+            base_url=resolved_settings.openrouter_base_url,
+            timeout_seconds=resolved_settings.model_timeout_seconds,
+        )
+        if resolved_settings.openrouter_api_key
+        else DemoStructuredProvider()
     )
     application.include_router(market_router)
     application.include_router(runs_router)

@@ -55,6 +55,13 @@ RUN_ID=$(curl -s -H "Authorization: Bearer $TRADER_API_TOKEN" \
 
 curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
   "http://localhost:8000/api/v1/runs/$RUN_ID/prepare"
+
+curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  "http://localhost:8000/api/v1/runs/$RUN_ID/analyze"
 ```
 
 Preparation only selects records with `available_at <= as_of`. It persists the evidence references, every readiness check and `crowding_score_v1`; missing or stale critical evidence closes the run as `NO_DECISION` before any model is called.
+
+Without `OPENROUTER_API_KEY`, analysis uses a visibly labelled deterministic demo provider so the
+workflow remains reviewable offline. Set the key and `OPENROUTER_MODEL` to use strict JSON-schema
+outputs through OpenRouter; every response is still validated and persisted before it can advance.
