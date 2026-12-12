@@ -3,8 +3,8 @@
 import { FormEvent, useCallback, useState } from "react";
 
 import { AppShell } from "./components/app-shell";
-import { EmptyState, Metric } from "./components/ui";
-import { money, shortTime } from "./lib/format";
+import { EmptyState } from "./components/ui";
+import { shortTime } from "./lib/format";
 import type {
   Approval,
   Desk,
@@ -12,6 +12,7 @@ import type {
   Tab,
 } from "./lib/types";
 import type { Pipeline } from "./lib/types";
+import { DeskScreen } from "./screens/desk-screen";
 import { RunScreen } from "./screens/run-screen";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -106,15 +107,9 @@ export function TradingDesk() {
   return <AppShell activeTab={tab} desk={desk} busy={busy} connected={!error} onNavigate={setTab} onKill={toggleKillSwitch}>
     {error && <div className="error-banner"><strong>Run stopped safely</strong><span>{error}</span></div>}
     {tab === "run" && <RunScreen activeRun={activeRun} pipeline={pipeline} approval={approval} phase={phase} busy={busy} selectedSymbol={selectedSymbol} size={size} onSymbolChange={setSelectedSymbol} onSizeChange={setSize} onStart={startRun} onDecide={decide} />}
-    {tab === "desk" && <DeskView desk={desk} />}
+    {tab === "desk" && <DeskScreen desk={desk} reconciliation={null} busyAction={busy ? "refresh" : null} onRefresh={refresh} />}
     {tab === "history" && <HistoryView runs={runs} onOpen={(run) => { setActiveRun(run); setTab("run"); }} />}
   </AppShell>;
 }
 
-function DeskView({ desk }: { desk: Desk | null }) {
-  if (!desk) return <EmptyState title="Loading desk…" body="Fetching the paper ledger." />;
-  return <><div className="page-head"><div><p className="kicker">PAPER PORTFOLIO</p><h1>Trading desk</h1><p className="muted">Capital, exposure, orders and fills from the same auditable ledger.</p></div></div><div className="stat-grid"><Metric label="Equity" value={money(desk.account.equity)} /><Metric label="Available margin" value={money(desk.account.available_margin)} /><Metric label="Daily PnL" value={money(desk.account.daily_pnl)} /><Metric label="Open positions" value={String(desk.positions.length)} /></div><Table title="Positions" empty="No paper positions yet." headers={["Market", "Side", "Size", "Entry", "Mark", "Liquidation", "uPnL", "Funding"]} rows={desk.positions.map((p) => [p.symbol, p.side, Number(p.quantity).toFixed(5), money(p.entry_price), money(p.mark_price), money(p.liquidation_price), money(p.unrealized_pnl), money(p.funding_paid)])} /><Table title="Recent fills" empty="No fills yet. Approve a proposal to populate this ledger." headers={["Time", "Market", "Side", "Quantity", "Price", "Fee"]} rows={desk.fills.map((f) => [shortTime(f.filled_at), f.symbol, f.side, Number(f.quantity).toFixed(5), money(f.price), money(f.fee)])} /></>;
-}
-
 function HistoryView({ runs, onOpen }: { runs: Run[]; onOpen: (run: Run) => void }) { return <><div className="page-head"><div><p className="kicker">AUDIT HISTORY</p><h1>Runs & decisions</h1><p className="muted">Every run remains findable, including safe stops and rejected proposals.</p></div></div><section className="panel"><div className="history-list">{runs.length === 0 ? <EmptyState title="No runs yet" body="Start a BTC run to create the first audit trail." /> : runs.map((run) => <button className="history-row" key={run.id} onClick={() => onOpen(run)}><span>{shortTime(run.created_at)}</span><strong>{run.symbol}</strong><span className={`side ${(run.analysis_outcome ?? "").toLowerCase()}`}>{run.analysis_outcome ?? "PENDING"}</span><span>{run.status}</span><span>↗</span></button>)}</div></section></>; }
-function Table({ title: heading, headers, rows, empty }: { title: string; headers: string[]; rows: string[][]; empty: string }) { return <section className="panel table-panel"><div className="panel-head"><h2>{heading}</h2><span>{rows.length} records</span></div>{rows.length === 0 ? <p className="empty-copy">{empty}</p> : <div className="table-scroll"><table><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>}</section>; }
