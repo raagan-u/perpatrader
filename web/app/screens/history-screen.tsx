@@ -62,7 +62,7 @@ export function HistoryScreen({
     <main className="flex flex-col gap-2.5">
       <h1 className="m-0 text-[22px] font-bold">History</h1>
 
-      <section aria-label="Filters" className="flex flex-wrap items-end gap-x-3 gap-y-2 rounded-2xl bg-panel px-4 py-3">
+      <section aria-label="Filters" className="animate-fade-up flex flex-wrap items-end gap-x-3 gap-y-2 rounded-2xl bg-panel px-4 py-3">
         <Filter label="Date" id="d" value={range} onChange={(value) => setRange(value as typeof range)} options={dateRanges.map((item) => [item.id, item.label])} />
         <Filter label="Symbol" id="s" value={symbol} onChange={setSymbol} options={[["ALL", "All symbols"], ["BTC", "BTC"], ["ETH", "ETH"], ["SOL", "SOL"]]} />
         <Filter label="Network" id="n" value={network} onChange={setNetwork} options={[["ANY", "Any"], ...networks.map((value): [string, string] => [value, title(value)])]} />
@@ -75,7 +75,7 @@ export function HistoryScreen({
         </div>
       </section>
 
-      <section aria-label="Runs" className="overflow-x-auto rounded-2xl bg-panel px-4 py-3">
+      <section aria-label="Runs" className="animate-fade-up overflow-x-auto rounded-2xl bg-panel px-4 py-3">
         {runs.length === 0 ? (
           <EmptyState title="No runs yet" body="Start an analysis from the Run screen. Every run, including abstentions and failures, is recorded here." />
         ) : filtered.length === 0 ? (
@@ -141,7 +141,7 @@ function Reconstruction({ run, events, loading, onOpen }: { run: Run; events: Ru
   const outcome = run.analysis_outcome;
   const verb = outcome === "LONG" || outcome === "SHORT" ? "proposed a trade" : outcome === "NO_TRADE" ? "found no trade" : outcome === "NO_DECISION" ? "made no decision" : "is in progress";
   return (
-    <section aria-label={`Run ${shortId(run.id)} reconstruction`} className="rounded-2xl bg-panel px-5 py-4">
+    <section aria-label={`Run ${shortId(run.id)} reconstruction`} className="animate-fade-up rounded-2xl bg-panel px-5 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="m-0 text-[17px] font-bold">Why run #{shortId(run.id)} {verb}</h2>
@@ -159,7 +159,7 @@ function Reconstruction({ run, events, loading, onOpen }: { run: Run; events: Ru
       ) : (
         <ol className="m-0 mt-4 flex list-none flex-col p-0">
           {events.map((event) => (
-            <li className="grid grid-cols-[72px_minmax(120px,190px)_1fr] gap-x-3 border-b border-line py-2 last:border-b-0" key={event.id}>
+            <li className="animate-fade-up grid grid-cols-[72px_minmax(120px,190px)_1fr] gap-x-3 border-b border-line py-2 last:border-b-0" key={event.id}>
               <span className="text-muted">{timeOnly(event.created_at)}</span>
               <b>{title(event.event_type)}</b>
               <span className="text-ink-soft">{eventSummary(event)}</span>

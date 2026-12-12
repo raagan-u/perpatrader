@@ -75,7 +75,7 @@ export function RunScreen({
           onClick={onStart}
           disabled={busy}
         >
-          {busy ? "Running analysis…" : "Run analysis"}
+          {busy && <span className="mr-2 inline-block size-2 animate-pulse rounded-full bg-accent align-middle" aria-hidden />}{busy ? "Running analysis…" : "Run analysis"}
         </button>
       </section>
 
@@ -105,7 +105,7 @@ export function RunScreen({
             <TabButton active={tab === "debate"} onClick={() => setTab("debate")}>Bull vs Bear</TabButton>
             <ReadinessSummary preparation={preparation} />
           </div>
-          <div className="mt-3 min-h-32">
+          <div className="mt-3 min-h-32" key={tab}>
             {tab === "evidence" && <EvidenceTabPanel market={market} preparation={preparation} />}
             {tab === "agents" && <AgentsTab artifacts={artifacts} />}
             {tab === "debate" && <DebateTab artifacts={artifacts} pipeline={pipeline} />}
@@ -172,7 +172,7 @@ function OutcomeCard({
   const failedCritical = preparation?.readiness.checks.filter((check) => !check.passed && check.critical) ?? [];
 
   return (
-    <section aria-label="Outcome" className="rounded-2xl bg-panel px-4 py-3.5">
+    <section aria-label="Outcome" className="animate-fade-up rounded-2xl bg-panel px-4 py-3.5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <div className="flex items-center gap-3">
           <span className={`grid size-10 place-items-center rounded-xl text-lg font-bold ${outcomeIconTone(outcome)}`} aria-hidden>
@@ -232,7 +232,7 @@ function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCo
   const y = (value: number) => 12 + ((high - value) / span) * 176;
 
   return (
-    <section aria-label="Price and plan" className="flex min-h-[260px] flex-1 flex-col rounded-2xl bg-panel px-5 pt-[18px] pb-3">
+    <section aria-label="Price and plan" className="animate-fade-up flex min-h-[260px] flex-1 flex-col rounded-2xl bg-panel px-5 pt-[18px] pb-3 [animation-delay:60ms]">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-[34px] leading-tight font-bold">{mark !== null ? mark.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}</span>
         <span className="text-muted">{symbol} mark, USD</span>
@@ -243,7 +243,7 @@ function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCo
         <div className="relative mt-5 min-h-[200px] flex-1">
           <svg className="absolute top-0 left-0 h-[200px] w-[calc(100%-120px)]" viewBox="0 0 620 200" preserveAspectRatio="none" role="img" aria-label={`${symbol} plan: target ${levels[0].value}, entry ${levels[1].value}, stop ${levels[2].value}`}>
             {levels.map((level) => (
-              <path key={level.key} d={`M0 ${y(level.value)}H620`} stroke={level.tone} strokeDasharray={level.dash} vectorEffect="non-scaling-stroke" fill="none" />
+              <path className="animate-fade-in" key={level.key} d={`M0 ${y(level.value)}H620`} stroke={level.tone} strokeDasharray={level.dash} vectorEffect="non-scaling-stroke" fill="none" />
             ))}
             <path d={`M0 ${y(mark)}H620`} stroke="#f2f2ee" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none" />
           </svg>
@@ -311,7 +311,7 @@ function ApprovalTicket({
 
   return (
     <aside aria-label="Approval ticket" className="min-w-0">
-      <section className="flex h-full flex-col justify-between gap-2 rounded-2xl bg-accent p-4 text-canvas">
+      <section className="animate-slide-in flex h-full flex-col justify-between gap-2 rounded-2xl bg-accent p-4 text-canvas">
         <div className="flex items-center justify-between gap-2">
           <h2 className="m-0 text-[19px] font-bold">Approval ticket</h2>
           <span className="rounded-full border border-canvas px-2.5 py-0.5 text-xs font-bold">REV {intent.revision} · {shortId(intent.intent_id)}</span>
@@ -393,7 +393,7 @@ function ApprovalTicket({
           </Panel>
         )}
         {done && (
-          <div className="rounded-2xl bg-canvas p-4 text-ink" role="status">
+          <div className="animate-scale-in rounded-2xl bg-canvas p-4 text-ink" role="status">
             <b>{filled ? "✓ Approved, filled on paper" : approval?.status === "REJECTED" ? "Proposal rejected" : `✕ ${title(approval?.status ?? "stopped")}`}</b>
             <div className="mt-1 text-[13px]">{approval?.message}</div>
           </div>
@@ -406,7 +406,7 @@ function ApprovalTicket({
 }
 
 function Panel({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-col gap-2 rounded-2xl bg-canvas p-3 text-ink">{children}</div>;
+  return <div className="animate-fade-up flex flex-col gap-2 rounded-2xl bg-canvas p-3 text-ink">{children}</div>;
 }
 
 function PanelButton({ children, primary, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
@@ -422,8 +422,8 @@ function GateDialog({ approval, onClose }: { approval: Approval; onClose: () => 
   const failing = gate.checks.filter((check) => !check.passed).length;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button className="absolute inset-0 h-full w-full cursor-default border-0 bg-black/70" aria-label="Close risk gate checks" onClick={onClose} />
-      <section className="relative max-h-full w-[min(660px,100%)] overflow-auto rounded-2xl border border-line-strong bg-panel px-6 py-5 text-ink shadow-2xl" role="dialog" aria-modal="true" aria-label="Risk gate checks">
+      <button className="animate-fade-in absolute inset-0 h-full w-full cursor-default border-0 bg-black/70" aria-label="Close risk gate checks" onClick={onClose} />
+      <section className="animate-scale-in relative max-h-full w-[min(660px,100%)] overflow-auto rounded-2xl border border-line-strong bg-panel px-6 py-5 text-ink shadow-2xl" role="dialog" aria-modal="true" aria-label="Risk gate checks">
         <div className="flex items-center justify-between gap-3">
           <h2 className="m-0 text-[19px] font-bold">Risk gate checks</h2>
           <button className="min-h-9 rounded-full border border-[#6b6e78] bg-transparent px-4" onClick={onClose}>Close</button>
@@ -454,48 +454,89 @@ function GateDialog({ approval, onClose }: { approval: Approval; onClose: () => 
   );
 }
 
+type EvidenceCard = { label: string; status: string; tone: "positive" | "negative" | "warning" | "neutral"; age?: string; source?: { short: string; full: string }; note?: string };
+
+const toneStyles = {
+  positive: { bar: "border-l-positive", text: "text-positive", chip: "bg-positive/10 text-positive" },
+  negative: { bar: "border-l-negative", text: "text-negative", chip: "bg-negative/10 text-negative" },
+  warning: { bar: "border-l-warning", text: "text-warning", chip: "bg-warning/10 text-warning" },
+  neutral: { bar: "border-l-line-strong", text: "text-ink", chip: "bg-ink/10 text-ink" },
+};
+
+// "hyperliquid:mainnet:candle:BTC:15m:1797058800000" -> "Hyperliquid · mainnet · candle · BTC · 15m"
+function sourceLabel(id: string) {
+  const parts = id.split(":");
+  const [venue, network, kind, symbol, ...rest] = parts;
+  const interval = rest.find((part) => /^\d+[smhdw]$/.test(part));
+  const short = [venue ? title(venue) : null, network, kind, symbol, interval].filter(Boolean).join(" · ");
+  return { short: short || id, full: id };
+}
+
 function EvidenceTabPanel({ market, preparation }: { market: MarketCollection | null; preparation: RunPreparation | null }) {
   if (!market && !preparation) {
     return <p className="text-muted">No evidence yet. Starting a run collects market data, then freezes the run clock and checks readiness.</p>;
   }
-  const cards: Array<{ label: string; status: string; tone: string; detail: string }> = [];
+  const cards: EvidenceCard[] = [];
   for (const check of preparation?.readiness.checks ?? []) {
     cards.push({
-      label: title(check.name) + (check.critical ? "" : " (optional)"),
+      label: title(check.name).replace(/ 24h$/, ", 24h") + (check.critical ? "" : " (optional)"),
       status: check.passed ? "✓ Ready" : check.critical ? "✕ Failed" : "! Warning",
-      tone: check.passed ? "text-positive" : check.critical ? "text-negative" : "text-warning",
-      detail: `${title(check.reason)}${check.age_seconds !== null ? ` · ${check.age_seconds}s old` : ""}${check.source_id ? ` · ${check.source_id}` : ""}`,
+      tone: check.passed ? "positive" : check.critical ? "negative" : "warning",
+      age: check.age_seconds !== null ? formatAge(check.age_seconds) : undefined,
+      source: check.source_id ? sourceLabel(check.source_id) : undefined,
+      note: check.passed && check.reason.toUpperCase() === "AVAILABLE" ? undefined : title(check.reason),
     });
   }
   if (preparation?.crowding) {
     const crowding = preparation.crowding;
+    const available = crowding.status === "AVAILABLE";
     cards.push({
       label: "Crowding score",
-      status: `${crowding.score ?? "—"} · ${title(crowding.label ?? crowding.status)}`,
-      tone: crowding.status === "AVAILABLE" ? "text-warning" : "text-muted",
-      detail: `${title(crowding.direction)} · ${crowding.version}`,
+      status: available ? `${crowding.score ?? "—"} · ${title(crowding.label ?? "")}` : "Unavailable",
+      tone: available ? "warning" : "neutral",
+      note: `${available ? "" : `${title(crowding.status)} · `}${title(crowding.direction)} · ${crowding.version}`,
     });
   }
   if (market) {
     cards.push(
-      { label: "Completed candles", status: String(market.completed_candles), tone: "text-positive", detail: market.has_forming_candle ? "Forming candle labelled separately" : "No forming candle" },
-      { label: "Funding observations", status: String(market.funding_observations), tone: "text-positive", detail: `Current ${(Number(market.funding_rate) * 100).toFixed(4)}%` },
-      { label: "Open interest", status: Number(market.open_interest).toLocaleString("en-US", { maximumFractionDigits: 2 }), tone: "text-ink", detail: market.symbol },
+      { label: "Completed candles", status: market.completed_candles.toLocaleString("en-US"), tone: "positive", note: market.has_forming_candle ? "Forming candle labelled separately" : "No forming candle" },
+      { label: "Funding observations", status: market.funding_observations.toLocaleString("en-US"), tone: "positive", note: `Current rate ${(Number(market.funding_rate) * 100).toFixed(4)}%` },
+      { label: "Open interest", status: Number(market.open_interest).toLocaleString("en-US", { maximumFractionDigits: 2 }), tone: "neutral", note: `${market.symbol} contracts` },
     );
   }
   return (
-    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))]">
-      {cards.map((card) => (
-        <div className="min-w-0 rounded-xl bg-panel-soft px-4 py-3" key={card.label}>
-          <div className="flex flex-wrap justify-between gap-x-2.5">
-            <span className="min-w-0 text-ink-soft [overflow-wrap:anywhere]">{card.label}</span>
-            <b className={`min-w-0 [overflow-wrap:anywhere] ${card.tone}`}>{card.status}</b>
+    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))]">
+      {cards.map((card, index) => {
+        const styles = toneStyles[card.tone];
+        return (
+          <div
+            className={`animate-fade-up min-w-0 rounded-xl border-l-[3px] bg-panel-soft px-4 py-3 transition hover:-translate-y-0.5 hover:bg-[#2b2c33] ${styles.bar}`}
+            style={{ animationDelay: `${index * 45}ms` }}
+            key={card.label}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <span className="min-w-0 text-ink-soft [overflow-wrap:anywhere]">{card.label}</span>
+              <b className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs ${styles.chip}`}>{card.status}</b>
+            </div>
+            {(card.age || card.source || card.note) && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                {card.age && <span className="rounded-md bg-canvas/60 px-1.5 py-0.5 tabular-nums">⏱ {card.age}</span>}
+                {card.source && <span className="max-w-full truncate rounded-md bg-canvas/60 px-1.5 py-0.5" title={card.source.full}>{card.source.short}</span>}
+                {card.note && <span className="[overflow-wrap:anywhere]">{card.note}</span>}
+              </div>
+            )}
           </div>
-          <div className="mt-1 text-[13px] text-muted [overflow-wrap:anywhere]">{card.detail}</div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
+}
+
+function formatAge(seconds: number) {
+  if (seconds < 1) return "just now";
+  if (seconds < 120) return `${Math.round(seconds)}s old`;
+  if (seconds < 7200) return `${Math.round(seconds / 60)}m old`;
+  return `${Math.round(seconds / 3600)}h old`;
 }
 
 function AgentsTab({ artifacts }: { artifacts: Map<string, Artifact> }) {

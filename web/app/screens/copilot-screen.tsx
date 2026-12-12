@@ -80,7 +80,7 @@ export function CopilotScreen({
             </div>
           )}
           {messages.map((message) => (
-            <div className="flex flex-col gap-2" key={message.id}>
+            <div className="animate-fade-up flex flex-col gap-2" key={message.id}>
               {message.from === "user" ? (
                 <div className="max-w-[80%] self-end rounded-[18px_18px_4px_18px] bg-ink px-3.5 py-2 text-canvas">{message.body}</div>
               ) : (

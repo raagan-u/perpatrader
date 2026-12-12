@@ -15,7 +15,7 @@ export function Button({
   };
   return (
     <button
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full border px-5 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`.trim()}
+      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full border px-5 py-2 text-sm font-bold transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`.trim()}
       {...props}
     />
   );

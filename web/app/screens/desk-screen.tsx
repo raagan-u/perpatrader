@@ -60,7 +60,7 @@ export function DeskScreen({
       )}
 
       <section aria-label="Account" className="flex flex-wrap gap-2.5">
-        <div className="flex-[1_1_320px] rounded-2xl bg-accent px-[18px] py-3.5 text-canvas">
+        <div className="animate-fade-up flex-[1_1_320px] rounded-2xl bg-accent px-[18px] py-3.5 text-canvas">
           <div className="font-semibold">Equity, USD</div>
           <div className="text-[32px] leading-tight font-bold">{money(equity)}</div>
           <div className="font-semibold">
@@ -86,7 +86,7 @@ export function DeskScreen({
 
 function Stat({ label, value, detail, tone: textTone }: { label: string; value: string; detail?: string; tone?: "positive" | "negative" }) {
   return (
-    <div className="rounded-[14px] bg-panel p-3">
+    <div className="animate-fade-up rounded-[14px] bg-panel p-3 transition hover:-translate-y-0.5">
       <div className="text-muted">{label}</div>
       <div className={`text-xl font-bold ${textTone === "positive" ? "text-positive" : textTone === "negative" ? "text-negative" : ""}`}>{value}</div>
       {detail && <div className="text-xs text-muted">{detail}</div>}
@@ -96,7 +96,7 @@ function Stat({ label, value, detail, tone: textTone }: { label: string; value: 
 
 function Card({ label, heading, aside, children }: { label: string; heading: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-label={label} className="overflow-x-auto rounded-2xl bg-panel px-4 py-3">
+    <section aria-label={label} className="animate-fade-up overflow-x-auto rounded-2xl bg-panel px-4 py-3">
       <div className="flex flex-wrap justify-between gap-3">
         <h2 className="m-0 mb-1.5 text-[15px] font-bold">{heading}</h2>
         {aside}
