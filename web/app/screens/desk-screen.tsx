@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { AnimatedNumber } from "../components/animated-number";
 import { EmptyState, InlineNotice } from "../components/ui";
 import { money, quantity, relativeTime, shortId, shortTime, signedMoney, title } from "../lib/format";
 import type { Desk, DeskOrder, DeskPosition, Reconciliation } from "../lib/types";
@@ -25,7 +26,14 @@ export function DeskScreen({
   onOpenHistory?: () => void;
 }) {
   if (!desk) {
-    return <EmptyState title="Loading positions…" body="Fetching the paper account, positions and execution ledger." />;
+    return (
+      <div className="flex flex-col gap-2.5" role="status" aria-label="Loading positions">
+        <div className="skeleton h-32" />
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-6">{Array.from({ length: 6 }, (_, index) => <div className="skeleton h-20" key={index} />)}</div>
+        <div className="skeleton h-40" />
+        <div className="skeleton h-28" />
+      </div>
+    );
   }
 
   const exposure = desk.positions.reduce((total, position) => total + Number(position.quantity) * Number(position.mark_price), 0);
@@ -62,18 +70,18 @@ export function DeskScreen({
       <section aria-label="Account" className="flex flex-wrap gap-2.5">
         <div className="animate-fade-up flex-[1_1_320px] rounded-2xl bg-accent px-[18px] py-3.5 text-canvas">
           <div className="font-semibold">Equity, USD</div>
-          <div className="text-[32px] leading-tight font-bold">{money(equity)}</div>
+          <div className="text-[32px] leading-tight font-bold"><AnimatedNumber value={equity} format={money} /></div>
           <div className="font-semibold">
-            {dailyPnl < 0 ? "↘" : "↗"} {signedMoney(dailyPnl)} today ({dailyPercent.toFixed(2)}%)
+            {dailyPnl < 0 ? "↘" : "↗"} <AnimatedNumber value={dailyPnl} format={signedMoney} /> today ({dailyPercent.toFixed(2)}%)
           </div>
         </div>
         <div className="grid flex-[3_1_760px] gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(120px,1fr))]">
-          <Stat label="Available margin" value={money(desk.account.available_margin)} />
-          <Stat label="Daily PnL" value={signedMoney(dailyPnl)} tone={tone(dailyPnl)} />
-          <Stat label="Unrealised PnL" value={signedMoney(unrealized)} tone={tone(unrealized)} />
-          <Stat label="Total exposure" value={money(exposure)} detail={`${desk.positions.length} open position${desk.positions.length === 1 ? "" : "s"}`} />
-          <Stat label="Funding paid" value={money(funding)} />
-          <Stat label="Operating state" value={halted ? "■ Killed" : "✓ Armed"} detail={halted ? "Kill switch active" : "Kill switch off"} tone={halted ? "negative" : "positive"} />
+          <Stat index={0} label="Available margin" value={Number(desk.account.available_margin)} format={money} />
+          <Stat index={1} label="Daily PnL" value={dailyPnl} format={signedMoney} tone={tone(dailyPnl)} />
+          <Stat index={2} label="Unrealised PnL" value={unrealized} format={signedMoney} tone={tone(unrealized)} />
+          <Stat index={3} label="Total exposure" value={exposure} format={money} detail={`${desk.positions.length} open position${desk.positions.length === 1 ? "" : "s"}`} />
+          <Stat index={4} label="Funding paid" value={funding} format={money} />
+          <Stat index={5} label="Operating state" value={halted ? "■ Killed" : "✓ Armed"} detail={halted ? "Kill switch active" : "Kill switch off"} tone={halted ? "negative" : "positive"} />
         </div>
       </section>
 
@@ -84,11 +92,11 @@ export function DeskScreen({
   );
 }
 
-function Stat({ label, value, detail, tone: textTone }: { label: string; value: string; detail?: string; tone?: "positive" | "negative" }) {
+function Stat({ label, value, format, detail, index, tone: textTone }: { label: string; value: string | number; format?: (value: number) => string; detail?: string; index: number; tone?: "positive" | "negative" }) {
   return (
-    <div className="animate-fade-up rounded-[14px] bg-panel p-3 transition hover:-translate-y-0.5">
+    <div className="animate-fade-up stagger rounded-[14px] bg-panel p-3 transition hover:-translate-y-0.5 hover:bg-panel-soft" style={{ "--i": index + 2 } as React.CSSProperties}>
       <div className="text-muted">{label}</div>
-      <div className={`text-xl font-bold ${textTone === "positive" ? "text-positive" : textTone === "negative" ? "text-negative" : ""}`}>{value}</div>
+      <div className={`text-xl font-bold ${textTone === "positive" ? "text-positive" : textTone === "negative" ? "text-negative" : ""}`}>{typeof value === "number" && format ? <AnimatedNumber value={value} format={format} /> : value}</div>
       {detail && <div className="text-xs text-muted">{detail}</div>}
     </div>
   );
@@ -124,14 +132,14 @@ function PositionsTable({ positions, orders, busyAction, onReduce }: { positions
             </tr>
           </thead>
           <tbody>
-            {positions.map((position) => {
+            {positions.map((position, positionIndex) => {
               const stop = orders.find((order) => order.symbol === position.symbol && order.purpose === "STOP");
               const target = orders.find((order) => order.symbol === position.symbol && order.purpose === "TAKE_PROFIT");
               const reducing = busyAction?.startsWith(`reduce:${position.symbol}`) ?? false;
               const long = position.side === "LONG";
               const notional = Number(position.quantity) * Number(position.mark_price);
               return (
-                <tr className="group" key={position.symbol}>
+                <tr className="group animate-fade-up stagger transition-colors hover:bg-panel-soft/60" style={{ "--i": positionIndex } as React.CSSProperties} key={position.symbol}>
                   <th className={`${td} text-left`} scope="row">
                     {position.symbol}
                     <div className={long ? "text-positive" : "text-negative"}>{long ? "↗ Long" : "↘ Short"}</div>
@@ -188,8 +196,8 @@ function OrdersTable({ orders }: { orders: DeskOrder[] }) {
             </tr>
           </thead>
           <tbody>
-            {orders.map((order) => (
-              <tr className="group" key={order.id}>
+            {orders.map((order, orderIndex) => (
+              <tr className="group animate-fade-up stagger transition-colors hover:bg-panel-soft/60" style={{ "--i": orderIndex } as React.CSSProperties} key={order.id}>
                 <th className={`${td} text-left`} scope="row">
                   {shortId(order.client_order_id)}
                   <div className="font-normal text-muted">{order.venue_order_id ? shortId(order.venue_order_id) : "Awaiting venue ID"}</div>
@@ -228,8 +236,8 @@ function FillsTable({ desk, onOpenHistory }: { desk: Desk; onOpenHistory?: () =>
             </tr>
           </thead>
           <tbody>
-            {desk.fills.map((fill) => (
-              <tr className="group" key={fill.id}>
+            {desk.fills.map((fill, fillIndex) => (
+              <tr className="group animate-fade-up stagger transition-colors hover:bg-panel-soft/60" style={{ "--i": fillIndex } as React.CSSProperties} key={fill.id}>
                 <th className={`${td} text-left font-normal`} scope="row">{shortTime(fill.filled_at)}</th>
                 <td className={td}>{fill.symbol}</td>
                 <td className={`${td} ${fill.side === "BUY" ? "text-positive" : "text-negative"}`}>{fill.side === "BUY" ? "↗ Buy" : "↘ Sell"}</td>

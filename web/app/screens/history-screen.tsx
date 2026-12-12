@@ -90,10 +90,10 @@ export function HistoryScreen({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((run) => {
+              {filtered.map((run, runIndex) => {
                 const selected = selectedRun?.id === run.id;
                 return (
-                  <tr key={run.id} className={`group cursor-pointer ${selected ? "bg-accent/10" : "hover:bg-panel-soft/60"}`} onClick={() => onSelect(run)} aria-selected={selected}>
+                  <tr key={run.id} style={{ "--i": Math.min(runIndex, 12) } as React.CSSProperties} className={`group animate-fade-up stagger cursor-pointer transition-colors ${selected ? "bg-accent/10" : "hover:bg-panel-soft/60"}`} onClick={() => onSelect(run)} aria-selected={selected}>
                     <th className="border-b border-line py-2 pr-2 text-left font-bold group-last:border-b-0" scope="row">
                       {shortTime(run.created_at)}
                       <div className="font-normal text-muted">#{shortId(run.id)}</div>
@@ -158,8 +158,8 @@ function Reconstruction({ run, events, loading, onOpen }: { run: Run; events: Ru
         <p className="mt-4 text-muted">No persisted events for this run yet.</p>
       ) : (
         <ol className="m-0 mt-4 flex list-none flex-col p-0">
-          {events.map((event) => (
-            <li className="animate-fade-up grid grid-cols-[72px_minmax(120px,190px)_1fr] gap-x-3 border-b border-line py-2 last:border-b-0" key={event.id}>
+          {events.map((event, eventIndex) => (
+            <li style={{ "--i": Math.min(eventIndex, 14) } as React.CSSProperties} className="animate-fade-up stagger grid grid-cols-[72px_minmax(120px,190px)_1fr] gap-x-3 border-b border-line py-2 last:border-b-0" key={event.id}>
               <span className="text-muted">{timeOnly(event.created_at)}</span>
               <b>{title(event.event_type)}</b>
               <span className="text-ink-soft">{eventSummary(event)}</span>
@@ -198,7 +198,7 @@ function RunMetrics({ events }: { events: RunEvent[] }) {
               {agents.map((agent, index) => (
                 <div className="flex items-center gap-2 text-xs" key={`${String(agent.role)}-${index}`}>
                   <span className="w-36 truncate text-muted">{title(String(agent.role ?? "agent"))}</span>
-                  <span className="h-2 rounded-full bg-accent" style={{ width: `${Math.max(4, (Number(agent.latency_ms ?? 0) / (slowest || 1)) * 100)}%`, maxWidth: "50%" }} />
+                  <span className="draw-line animate-draw h-2 rounded-full bg-accent" style={{ width: `${Math.max(4, (Number(agent.latency_ms ?? 0) / (slowest || 1)) * 100)}%`, maxWidth: "50%" }} />
                   <span>{(Number(agent.latency_ms ?? 0) / 1000).toFixed(1)}s</span>
                 </div>
               ))}

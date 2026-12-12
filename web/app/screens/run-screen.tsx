@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 
+import { AnimatedNumber } from "../components/animated-number";
 import { Badge } from "../components/ui";
 import { money, shortId, shortTime, sumCost, title } from "../lib/format";
 import type { Approval, Artifact, Intent, MarketCollection, Pipeline, Run, RunPreparation } from "../lib/types";
@@ -175,7 +176,7 @@ function OutcomeCard({
     <section aria-label="Outcome" className="animate-fade-up rounded-2xl bg-panel px-4 py-3.5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <div className="flex items-center gap-3">
-          <span className={`grid size-10 place-items-center rounded-xl text-lg font-bold ${outcomeIconTone(outcome)}`} aria-hidden>
+          <span key={outcome ?? "none"} className={`animate-scale-in grid size-10 place-items-center rounded-xl text-lg font-bold ${outcomeIconTone(outcome)}`} aria-hidden>
             {outcomeIcon(outcome)}
           </span>
           <div>
@@ -190,6 +191,7 @@ function OutcomeCard({
           <Stage label="3 · Execution" value={execution} />
         </div>
       </div>
+      {busy && <div className="mt-3 h-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Analysis in progress"><div className="animate-indeterminate h-full w-1/4 rounded-full bg-accent" /></div>}
       <p className="mt-2 text-[#d6d7dc]">
         {pipeline
           ? pipeline.decision.summary
@@ -234,7 +236,7 @@ function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCo
   return (
     <section aria-label="Price and plan" className="animate-fade-up flex min-h-[260px] flex-1 flex-col rounded-2xl bg-panel px-5 pt-[18px] pb-3 [animation-delay:60ms]">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-[34px] leading-tight font-bold">{mark !== null ? mark.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}</span>
+        <span className="text-[34px] leading-tight font-bold">{mark !== null ? <AnimatedNumber value={mark} format={(value) => value.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} /> : "—"}</span>
         <span className="text-muted">{symbol} mark, USD</span>
         {fundingPercent !== null && <span className={fundingPercent > 0 ? "text-warning" : "text-positive"}>Funding {fundingPercent.toFixed(4)}%</span>}
         {market && <span className="text-muted">Oracle {money(market.oracle_price)}</span>}
@@ -243,7 +245,7 @@ function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCo
         <div className="relative mt-5 min-h-[200px] flex-1">
           <svg className="absolute top-0 left-0 h-[200px] w-[calc(100%-120px)]" viewBox="0 0 620 200" preserveAspectRatio="none" role="img" aria-label={`${symbol} plan: target ${levels[0].value}, entry ${levels[1].value}, stop ${levels[2].value}`}>
             {levels.map((level) => (
-              <path className="animate-fade-in" key={level.key} d={`M0 ${y(level.value)}H620`} stroke={level.tone} strokeDasharray={level.dash} vectorEffect="non-scaling-stroke" fill="none" />
+              <path className="draw-line animate-draw" key={level.key} d={`M0 ${y(level.value)}H620`} stroke={level.tone} strokeDasharray={level.dash} vectorEffect="non-scaling-stroke" fill="none" />
             ))}
             <path d={`M0 ${y(mark)}H620`} stroke="#f2f2ee" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none" />
           </svg>
@@ -319,19 +321,19 @@ function ApprovalTicket({
         <div>
           <div className="font-bold">{isLong ? "↗ BUY / LONG" : "↘ SELL / SHORT"} {intent.symbol} · PAPER · rev {intent.revision}</div>
           <div className="flex flex-wrap items-baseline gap-x-2.5">
-            <span className="text-[34px] leading-tight font-bold">{money(notional)}</span>
+            <span className="text-[34px] leading-tight font-bold"><AnimatedNumber value={notional} format={money} /></span>
             <span>≈ {quantity.toFixed(5)} {intent.symbol} · {intent.leverage}×</span>
           </div>
         </div>
         <div className="flex gap-2">
           <div className="flex-1 rounded-xl bg-canvas p-2.5 text-ink">
             <div className="text-[11px] text-[#c9cad0]">Planned max downside</div>
-            <div className="text-[21px] font-bold text-negative">−{money(downside)}</div>
+            <div className="text-[21px] font-bold text-negative">−<AnimatedNumber value={downside} format={money} /></div>
             <div className="text-[11px] text-[#c9cad0]">Stop {money(intent.stop_loss)}</div>
           </div>
           <div className="flex-1 rounded-xl border-[1.5px] border-canvas p-2.5">
             <div className="text-[11px]">Planned upside, gross</div>
-            <div className="text-[21px] font-bold">+{money(upside)}</div>
+            <div className="text-[21px] font-bold">+<AnimatedNumber value={upside} format={money} /></div>
             <div className="text-[11px]">Take profit {money(intent.take_profit)}</div>
           </div>
         </div>
@@ -358,7 +360,7 @@ function ApprovalTicket({
 
         {!done && step === "idle" && (
           <div className="flex flex-col gap-2">
-            <button className="min-h-[46px] rounded-full border-0 bg-canvas font-bold text-ink disabled:opacity-50" onClick={() => setStep("confirm")} disabled={busy}>
+            <button className="animate-pulse-ring min-h-[46px] rounded-full border-0 bg-canvas font-bold text-ink transition active:scale-[0.98] disabled:opacity-50" onClick={() => setStep("confirm")} disabled={busy}>
               Approve revision {intent.revision}{notional < maxSize ? ` · ${money(notional)}` : ""}
             </button>
             <div className="flex gap-2">
@@ -565,7 +567,7 @@ function AgentGroup({ heading, roles, artifacts, expandable = false }: { heading
           if (expandable && artifact) {
             const evidence = evidenceIds(artifact);
             return (
-              <details className="min-w-[150px] flex-1 rounded-[10px] bg-panel-soft px-3 py-2" key={role}>
+              <details className="animate-fade-up stagger min-w-[150px] flex-1 rounded-[10px] bg-panel-soft px-3 py-2 transition-colors open:bg-[#2b2c33]" style={{ "--i": roles.indexOf(role) } as React.CSSProperties} key={role}>
                 <summary className="font-bold">{head}</summary>
                 <p className="mt-1.5 mb-1 text-ink-soft">{summary}</p>
                 <div className="text-xs text-muted">{evidence.length > 0 && `${evidence.join(", ")} · `}{meta}</div>
@@ -573,7 +575,7 @@ function AgentGroup({ heading, roles, artifacts, expandable = false }: { heading
             );
           }
           return (
-            <div className="min-w-[150px] flex-1 rounded-[10px] bg-panel-soft px-3 py-2" key={role}>
+            <div className="animate-fade-up stagger min-w-[150px] flex-1 rounded-[10px] bg-panel-soft px-3 py-2" style={{ "--i": roles.indexOf(role) } as React.CSSProperties} key={role}>
               <b>{head}</b>
               <div className="text-xs text-muted">{summary ? `${truncate(summary, 70)} · ` : ""}{meta}</div>
             </div>
@@ -603,7 +605,7 @@ function Case({ artifact, side }: { artifact?: Artifact; side: "BULL" | "BEAR" }
   const bull = side === "BULL";
   const output = artifact?.output ?? {};
   return (
-    <article className={`min-w-[240px] flex-1 rounded-xl border px-3 py-2.5 ${bull ? "border-[#2f5a47]" : "border-[#5a3a38]"}`}>
+    <article className={`animate-fade-up min-w-[240px] flex-1 rounded-xl border px-3 py-2.5 ${bull ? "border-[#2f5a47]" : "border-[#5a3a38]"}`}>
       <div className={`font-bold ${bull ? "text-positive" : "text-negative"}`}>
         {bull ? "↗ Bull" : "↘ Bear"} · {typeof output.strength === "number" ? output.strength : "—"}
       </div>

@@ -101,7 +101,7 @@ export function Metric({
   tone?: "positive" | "negative" | "warning";
 }) {
   return (
-    <div className="min-w-0 bg-panel px-5 py-4">
+    <div className="min-w-0 bg-panel px-5 py-4 transition-colors hover:bg-panel-soft">
       <span className="mb-2 block text-[11px] font-medium text-muted">{label}</span>
       <strong className={`block truncate text-xl font-bold tabular-nums ${tone === "positive" ? "text-positive" : tone === "negative" ? "text-negative" : tone === "warning" ? "text-warning" : "text-ink"}`}>{value}</strong>
       {detail && <small className="mt-1 block text-[11px] leading-4 text-muted">{detail}</small>}
@@ -120,7 +120,7 @@ export function EmptyState({
 }) {
   return (
     <div className="grid min-h-52 place-items-center content-center gap-2 px-6 py-12 text-center text-muted">
-      <span className="mb-1 grid size-9 place-items-center rounded-full border border-line-strong text-sm" aria-hidden>
+      <span className="mb-1 grid size-9 animate-float place-items-center rounded-full border border-line-strong text-sm" aria-hidden>
         ◇
       </span>
       <strong className="text-sm text-ink">{title}</strong>

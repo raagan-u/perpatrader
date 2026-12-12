@@ -103,10 +103,7 @@ export function TradingDesk() {
   }, [refresh, token]);
 
   useEffect(() => {
-    if (!token || !historyRun) {
-      setHistoryEvents([]);
-      return;
-    }
+    if (!token || !historyRun) return;
     let current = true;
     setLoadingHistory(true);
     loadRunEvents(token, historyRun.id)
@@ -342,7 +339,7 @@ export function TradingDesk() {
   if (!token) {
     return (
       <main className="grid min-h-screen place-items-center bg-canvas p-4 text-ink">
-        <form className="w-full max-w-md rounded-2xl border border-line bg-panel p-7 shadow-2xl sm:p-9" onSubmit={signIn}>
+        <form className="animate-scale-in w-full max-w-md rounded-2xl border border-line bg-panel p-7 shadow-2xl sm:p-9" onSubmit={signIn}>
           <div className="grid size-11 place-items-center rounded-xl bg-accent text-base font-black text-canvas">P</div>
           <p className="mt-7 text-[10px] font-extrabold tracking-[0.14em] text-accent uppercase">Controlled access</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-[-0.045em]">Enter the trading desk</h1>
@@ -365,13 +362,13 @@ export function TradingDesk() {
     <>
       <AppShell activeTab={tab} desk={desk} busy={busy} connected={connected} onNavigate={navigate} onKill={() => setKillDialogOpen(true)}>
         {error && (
-          <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-negative/40 bg-negative/10 p-3 text-xs text-negative" role="alert">
+          <div className="animate-slide-down mb-4 flex items-start justify-between gap-3 rounded-lg border border-negative/40 bg-negative/10 p-3 text-xs text-negative" role="alert">
             <div><strong className="block text-ink">Action stopped safely</strong><span className="mt-1 block">{error}</span></div>
             <button className="text-ink" onClick={() => setError(null)} aria-label="Dismiss error">×</button>
           </div>
         )}
         {notice && (
-          <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-positive/30 bg-positive/10 p-3 text-xs text-positive" role="status">
+          <div className="animate-slide-down mb-4 flex items-start justify-between gap-3 rounded-lg border border-positive/30 bg-positive/10 p-3 text-xs text-positive" role="status">
             <span>{notice}</span><button className="text-ink" onClick={() => setNotice(null)} aria-label="Dismiss notice">×</button>
           </div>
         )}
@@ -407,7 +404,7 @@ export function TradingDesk() {
           <HistoryScreen
             runs={runs}
             selectedRun={historyRun}
-            events={historyEvents}
+            events={historyRun ? historyEvents : []}
             loadingEvents={loadingHistory}
             onSelect={setHistoryRun}
             onOpenRun={(run) => void openHistoricalRun(run)}

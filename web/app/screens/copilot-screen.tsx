@@ -31,6 +31,7 @@ export function CopilotScreen({
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const [typing, setTyping] = useState(false);
   const nextId = useRef(1);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -38,21 +39,22 @@ export function CopilotScreen({
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, []);
-  useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [messages]);
+  useEffect(() => bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" }), [messages, typing]);
 
   function ask(text: string) {
     const question = text.trim();
     if (!question) return;
     const reply = answer(question, desk, runs);
     const proposal = reply.reduce ? makeProposal(reply.reduce, desk, nextId.current + 1) : undefined;
-    setMessages((current) => [
-      ...current,
-      { id: nextId.current++, from: "user", body: question },
-      { id: nextId.current++, from: "copilot", body: reply.body, cites: reply.cites, proposal },
-    ]);
+    setMessages((current) => [...current, { id: nextId.current++, from: "user", body: question }]);
     setDraft("");
-    if (reply.action?.type === "analysis") onStartAnalysis(reply.action.symbol);
-    if (reply.action?.type === "kill") onKill();
+    setTyping(true);
+    window.setTimeout(() => {
+      setTyping(false);
+      setMessages((current) => [...current, { id: nextId.current++, from: "copilot", body: reply.body, cites: reply.cites, proposal }]);
+      if (reply.action?.type === "analysis") onStartAnalysis(reply.action.symbol);
+      if (reply.action?.type === "kill") onKill();
+    }, 550);
   }
 
   function settle(id: number, state: Proposal["state"]) {
@@ -65,7 +67,7 @@ export function CopilotScreen({
         <h1 className="m-0 text-[26px] font-bold">Copilot</h1>
         <p className="m-0 text-muted">Answers from system data only. Cannot change limits, unlock mainnet or show keys.</p>
         {suggestions.map((suggestion) => (
-          <button key={suggestion} className="min-h-11 rounded-xl border border-line-strong bg-transparent px-4 text-left text-ink transition hover:border-accent" onClick={() => ask(suggestion)}>
+          <button key={suggestion} className="min-h-11 rounded-xl border border-line-strong bg-transparent px-4 text-left text-ink transition hover:translate-x-1 hover:border-accent active:scale-[0.98]" onClick={() => ask(suggestion)}>
             {suggestion}
           </button>
         ))}
@@ -96,6 +98,11 @@ export function CopilotScreen({
               {message.proposal && <ProposalCard proposal={message.proposal} now={now} busy={busy} onConfirm={() => { settle(message.proposal!.id, "confirmed"); onConfirmReduce(message.proposal!.symbol, message.proposal!.fraction); }} onDismiss={() => settle(message.proposal!.id, "dismissed")} />}
             </div>
           ))}
+          {typing && (
+            <div className="animate-fade-in flex w-fit gap-1 self-start rounded-[18px_18px_18px_4px] bg-panel-soft px-4 py-3" role="status" aria-label="Copilot is typing">
+              {[0, 1, 2].map((dot) => <span className="animate-bounce-dot size-1.5 rounded-full bg-muted" style={{ animationDelay: `${dot * 150}ms` }} key={dot} />)}
+            </div>
+          )}
           <div ref={bottom} />
         </div>
         <form className="flex items-end gap-2.5" onSubmit={(event) => { event.preventDefault(); ask(draft); }}>

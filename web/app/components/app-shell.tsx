@@ -46,7 +46,7 @@ export function AppShell({
           {navigation.map((item) => (
             <button
               key={item.id}
-              className={`rounded-full border-0 px-4 py-1.5 text-sm transition ${activeTab === item.id ? "bg-accent font-bold text-canvas" : "bg-transparent text-[#c9cad0] hover:text-ink"}`}
+              className={`rounded-full border-0 px-4 py-1.5 text-sm transition active:scale-95 ${activeTab === item.id ? "animate-scale-in bg-accent font-bold text-canvas" : "bg-transparent text-[#c9cad0] hover:text-ink"}`}
               onClick={() => onNavigate(item.id)}
               aria-current={activeTab === item.id ? "page" : undefined}
             >
@@ -57,27 +57,27 @@ export function AppShell({
         <div className="ml-auto flex flex-wrap items-center gap-2 text-[13px]">
           <span className={`rounded-lg border px-2.5 py-1 font-bold tracking-[0.08em] ${network === "MAINNET" ? "border-negative text-negative" : network === "TESTNET" ? "border-info text-info" : "border-[#6b6e78] text-ink"}`}>{network}</span>
           <span className="hidden px-2 text-[#c9cad0] md:inline">Model: {desk?.model_profile ?? "—"}</span>
-          <span className={`hidden px-2 sm:inline ${connected ? "text-positive" : "text-negative"}`}>{connected ? "● Stream live" : "○ Disconnected"}</span>
+          <span className={`hidden items-center gap-1.5 px-2 sm:inline-flex ${connected ? "text-positive" : "text-negative"}`}><span className={`relative inline-block size-2 rounded-full bg-current ${connected ? "animate-pulse-ring" : ""}`} aria-hidden />{connected ? "Stream live" : "Disconnected"}</span>
           {age && <span className="hidden px-2 text-positive md:inline">✓ Data fresh {age.replace(" ago", "")}</span>}
           <button
-            className={`min-h-10 rounded-full border-[1.5px] border-negative px-4 font-bold transition disabled:opacity-50 ${halted ? "bg-negative text-[#1a0b0a]" : "bg-transparent text-negative hover:bg-negative/10"}`}
+            className={`min-h-10 rounded-full border-[1.5px] border-negative px-4 font-bold transition disabled:opacity-50 ${halted ? "animate-pulse-ring bg-negative text-[#1a0b0a]" : "bg-transparent text-negative hover:bg-negative/10 active:scale-95"}`}
             onClick={onKill}
             disabled={busy}
           >
             {halted ? "■ KILLED: trading stopped" : "⏻ Kill switch"}
           </button>
-          <span className="grid size-9 place-items-center rounded-full bg-[#2c2e35] text-xs font-bold" role="img" aria-label="Signed in as trader">TR</span>
+          <span className="grid size-9 place-items-center rounded-full bg-[#2c2e35] transition hover:scale-110 text-xs font-bold" role="img" aria-label="Signed in as trader">TR</span>
         </div>
       </header>
       {!connected && (
-        <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-negative/50 bg-negative/10 px-4 py-2 text-[13px] text-negative" role="alert">
+        <div className="animate-slide-down mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-negative/50 bg-negative/10 px-4 py-2 text-[13px] text-negative" role="alert">
           <b>↻ Disconnected</b>
           <span>Reconnecting every 15 seconds. Results received so far are kept. Do not assume orders were sent.</span>
         </div>
       )}
       {network !== "PAPER" && <div className="mx-4 mt-3"><NetworkBanner network={network} /></div>}
       <main className="min-w-0 flex-1 px-4 pt-4 pb-6">
-        <div className="mx-auto w-full max-w-[1600px]">{children}</div>
+        <div className="mx-auto w-full max-w-[1600px] animate-fade-up" key={activeTab}>{children}</div>
       </main>
       <footer className="px-4 pb-4 text-center text-xs text-muted">
         <button className="border-0 bg-transparent text-muted underline-offset-2 hover:text-ink hover:underline" onClick={() => onNavigate("states")}>Outcomes, safety and states</button>
