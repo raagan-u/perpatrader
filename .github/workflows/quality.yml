@@ -33,12 +33,15 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+          run_install: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - run: corepack enable
       - run: uv sync --project backend --frozen
       - run: pnpm --dir web install --frozen-lockfile
       - run: uv run --project backend alembic -c backend/alembic.ini upgrade head
