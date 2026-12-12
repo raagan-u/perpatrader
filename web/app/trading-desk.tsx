@@ -41,8 +41,9 @@ export function TradingDesk() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [activeRun, setActiveRun] = useState<Run | null>(null);
   const [historyRun, setHistoryRun] = useState<Run | null>(null);
-  const [historyEvents, setHistoryEvents] = useState<RunEvent[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [loadedEvents, setLoadedEvents] = useState<{ runId: string; events: RunEvent[] } | null>(null);
+  const historyEvents = loadedEvents && loadedEvents.runId === historyRun?.id ? loadedEvents.events : [];
+  const loadingHistory = Boolean(historyRun) && loadedEvents?.runId !== historyRun?.id;
   const [selectedSymbol, setSelectedSymbol] = useState("BTC");
   const [market, setMarket] = useState<MarketCollection | null>(null);
   const [preparation, setPreparation] = useState<RunPreparation | null>(null);
@@ -105,19 +106,17 @@ export function TradingDesk() {
   useEffect(() => {
     if (!token || !historyRun) return;
     let current = true;
-    setLoadingHistory(true);
     loadRunEvents(token, historyRun.id)
       .then((events) => {
         if (current) {
-          setHistoryEvents(events);
+          setLoadedEvents({ runId: historyRun.id, events });
           setConnected(true);
         }
       })
       .catch((cause: unknown) => {
-        if (current) handleFailure(cause, "Could not load the run audit trail");
-      })
-      .finally(() => {
-        if (current) setLoadingHistory(false);
+        if (!current) return;
+        setLoadedEvents({ runId: historyRun.id, events: [] });
+        handleFailure(cause, "Could not load the run audit trail");
       });
     return () => {
       current = false;
@@ -404,7 +403,7 @@ export function TradingDesk() {
           <HistoryScreen
             runs={runs}
             selectedRun={historyRun}
-            events={historyRun ? historyEvents : []}
+            events={historyEvents}
             loadingEvents={loadingHistory}
             onSelect={setHistoryRun}
             onOpenRun={(run) => void openHistoricalRun(run)}
