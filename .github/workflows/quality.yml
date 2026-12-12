@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -26,7 +29,7 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://perpatrader:perpatrader@localhost:5432/perpatrader_test
       TEST_DATABASE_URL: postgresql+asyncpg://perpatrader:perpatrader@localhost:5432/perpatrader_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
