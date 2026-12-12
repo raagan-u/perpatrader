@@ -388,6 +388,7 @@ export function TradingDesk() {
             onRefresh={() => void refresh()}
             onReconcile={() => void reconcile()}
             onReduce={(symbol, fraction) => setPendingReduction({ symbol, fraction })}
+            onOpenHistory={() => navigate("history")}
           />
         )}
         {tab === "history" && (

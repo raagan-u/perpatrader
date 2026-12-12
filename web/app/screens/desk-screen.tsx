@@ -1,6 +1,11 @@
-import { Badge, Button, EmptyState, InlineNotice, Metric, ScreenHeader, Surface } from "../components/ui";
+import type { ReactNode } from "react";
+
+import { EmptyState, InlineNotice } from "../components/ui";
 import { money, quantity, relativeTime, shortId, shortTime, signedMoney, title } from "../lib/format";
 import type { Desk, DeskOrder, DeskPosition, Reconciliation } from "../lib/types";
+
+const pillButton =
+  "min-h-8 rounded-full border border-[#6b6e78] bg-transparent px-3.5 text-xs font-bold text-ink transition hover:border-ink disabled:cursor-not-allowed disabled:opacity-40";
 
 export function DeskScreen({
   desk,
@@ -9,6 +14,7 @@ export function DeskScreen({
   onRefresh,
   onReconcile,
   onReduce,
+  onOpenHistory,
 }: {
   desk: Desk | null;
   reconciliation: Reconciliation | null;
@@ -16,41 +22,34 @@ export function DeskScreen({
   onRefresh: () => void;
   onReconcile?: () => void;
   onReduce?: (symbol: string, fraction: number) => void;
+  onOpenHistory?: () => void;
 }) {
   if (!desk) {
-    return <EmptyState title="Loading trading desk" body="Fetching the paper account, positions and execution ledger." />;
+    return <EmptyState title="Loading positions…" body="Fetching the paper account, positions and execution ledger." />;
   }
 
-  const exposure = desk.positions.reduce(
-    (total, position) => total + Number(position.quantity) * Number(position.mark_price),
-    0,
-  );
-  const unrealized = desk.positions.reduce(
-    (total, position) => total + Number(position.unrealized_pnl),
-    0,
-  );
-  const funding = desk.positions.reduce(
-    (total, position) => total + Number(position.funding_paid),
-    0,
-  );
+  const exposure = desk.positions.reduce((total, position) => total + Number(position.quantity) * Number(position.mark_price), 0);
+  const unrealized = desk.positions.reduce((total, position) => total + Number(position.unrealized_pnl), 0);
+  const funding = desk.positions.reduce((total, position) => total + Number(position.funding_paid), 0);
+  const equity = Number(desk.account.equity);
+  const dailyPnl = Number(desk.account.daily_pnl);
+  const dailyPercent = equity - dailyPnl !== 0 ? (dailyPnl / (equity - dailyPnl)) * 100 : 0;
+  const halted = desk.account.kill_switch_active;
 
   return (
-    <div className="space-y-4">
-      <ScreenHeader
-        eyebrow={`${desk.network} portfolio`}
-        title="Trading desk"
-        description={`Capital, exposure, protection and execution records from the ${desk.network.toLowerCase()} ledger. Updated ${relativeTime(desk.account.updated_at)}.`}
-        actions={
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={onReconcile} disabled={!onReconcile || Boolean(busyAction)}>
-              {busyAction === "reconcile" ? "Checking…" : "Reconcile"}
-            </Button>
-            <Button variant="primary" onClick={onRefresh} disabled={Boolean(busyAction)}>
-              Refresh desk
-            </Button>
-          </div>
-        }
-      />
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="m-0 text-[22px] font-bold">Desk</h1>
+        <div className="flex flex-wrap items-center gap-3 text-muted">
+          <span>
+            Showing <b className="text-ink">{desk.network}</b> only · updated {relativeTime(desk.account.updated_at)} · {halted ? "trading halted" : "trading allowed"}
+          </span>
+          <button className={pillButton} onClick={onReconcile} disabled={!onReconcile || Boolean(busyAction)}>
+            {busyAction === "reconcile" ? "Checking…" : "Reconcile"}
+          </button>
+          <button className={pillButton} onClick={onRefresh} disabled={Boolean(busyAction)}>Refresh</button>
+        </div>
+      </div>
 
       {reconciliation && (
         <InlineNotice title={reconciliation.healthy ? "Paper ledger reconciled" : "Reconciliation needs attention"} tone={reconciliation.healthy ? "success" : "danger"}>
@@ -60,177 +59,194 @@ export function DeskScreen({
         </InlineNotice>
       )}
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line xl:grid-cols-6">
-        <Metric label="Equity" value={money(desk.account.equity)} detail={`${signedMoney(desk.account.daily_pnl)} today`} tone={numberTone(desk.account.daily_pnl)} />
-        <Metric label="Available margin" value={money(desk.account.available_margin)} />
-        <Metric label="Unrealised PnL" value={signedMoney(unrealized)} tone={numberTone(unrealized)} />
-        <Metric label="Total exposure" value={money(exposure)} detail={`${desk.positions.length} open position${desk.positions.length === 1 ? "" : "s"}`} />
-        <Metric label="Funding paid" value={money(funding)} tone={funding > 0 ? "negative" : undefined} />
-        <Metric
-          label="Operating state"
-          value={desk.account.kill_switch_active ? "Trading halted" : "Armed"}
-          detail={desk.account.kill_switch_active ? "Kill switch active" : "Kill switch off"}
-          tone={desk.account.kill_switch_active ? "negative" : "positive"}
-        />
-      </div>
+      <section aria-label="Account" className="flex flex-wrap gap-2.5">
+        <div className="flex-[1_1_320px] rounded-2xl bg-accent px-[18px] py-3.5 text-canvas">
+          <div className="font-semibold">Equity, USD</div>
+          <div className="text-[32px] leading-tight font-bold">{money(equity)}</div>
+          <div className="font-semibold">
+            {dailyPnl < 0 ? "↘" : "↗"} {signedMoney(dailyPnl)} today ({dailyPercent.toFixed(2)}%)
+          </div>
+        </div>
+        <div className="grid flex-[3_1_760px] gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(120px,1fr))]">
+          <Stat label="Available margin" value={money(desk.account.available_margin)} />
+          <Stat label="Daily PnL" value={signedMoney(dailyPnl)} tone={tone(dailyPnl)} />
+          <Stat label="Unrealised PnL" value={signedMoney(unrealized)} tone={tone(unrealized)} />
+          <Stat label="Total exposure" value={money(exposure)} detail={`${desk.positions.length} open position${desk.positions.length === 1 ? "" : "s"}`} />
+          <Stat label="Funding paid" value={money(funding)} />
+          <Stat label="Operating state" value={halted ? "■ Killed" : "✓ Armed"} detail={halted ? "Kill switch active" : "Kill switch off"} tone={halted ? "negative" : "positive"} />
+        </div>
+      </section>
 
-      <PositionsTable
-        positions={desk.positions}
-        orders={desk.open_orders}
-        busyAction={busyAction}
-        onReduce={onReduce}
-      />
+      <PositionsTable positions={desk.positions} orders={desk.open_orders} busyAction={busyAction} onReduce={onReduce} />
       <OrdersTable orders={desk.open_orders} />
-      <FillsTable desk={desk} />
+      <FillsTable desk={desk} onOpenHistory={onOpenHistory} />
     </div>
   );
 }
 
-function PositionsTable({
-  positions,
-  orders,
-  busyAction,
-  onReduce,
-}: {
-  positions: DeskPosition[];
-  orders: DeskOrder[];
-  busyAction: string | null;
-  onReduce?: (symbol: string, fraction: number) => void;
-}) {
+function Stat({ label, value, detail, tone: textTone }: { label: string; value: string; detail?: string; tone?: "positive" | "negative" }) {
   return (
-    <Surface
-      title={<h2 className="text-sm font-semibold">Positions · {positions.length}</h2>}
-      meta="Mark-to-market paper ledger"
-    >
+    <div className="rounded-[14px] bg-panel p-3">
+      <div className="text-muted">{label}</div>
+      <div className={`text-xl font-bold ${textTone === "positive" ? "text-positive" : textTone === "negative" ? "text-negative" : ""}`}>{value}</div>
+      {detail && <div className="text-xs text-muted">{detail}</div>}
+    </div>
+  );
+}
+
+function Card({ label, heading, aside, children }: { label: string; heading: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="overflow-x-auto rounded-2xl bg-panel px-4 py-3">
+      <div className="flex flex-wrap justify-between gap-3">
+        <h2 className="m-0 mb-1.5 text-[15px] font-bold">{heading}</h2>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const th = "border-b border-line py-2 pr-2 text-left font-medium text-muted";
+const td = "border-b border-line py-2 pr-2 align-top group-last:border-b-0";
+
+function PositionsTable({ positions, orders, busyAction, onReduce }: { positions: DeskPosition[]; orders: DeskOrder[]; busyAction: string | null; onReduce?: (symbol: string, fraction: number) => void }) {
+  return (
+    <Card label="Positions" heading={`Positions · ${positions.length}`}>
       {positions.length === 0 ? (
         <EmptyState title="No open positions" body="A filled, approved paper order will appear here with its reduce-only protection." />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1080px] border-collapse text-left text-[11px]">
-            <thead className="bg-canvas/50 text-[9px] tracking-[0.08em] text-muted uppercase">
-              <tr>
-                <th className="px-4 py-3">Symbol / side</th>
-                <th className="px-4 py-3">Size</th>
-                <th className="px-4 py-3">Entry → mark</th>
-                <th className="px-4 py-3">Leverage / liq.</th>
-                <th className="px-4 py-3">Unrealised</th>
-                <th className="px-4 py-3">Funding</th>
-                <th className="px-4 py-3">Protection</th>
-                <th className="px-4 py-3 text-right">Reduce</th>
-              </tr>
-            </thead>
-            <tbody>
-              {positions.map((position) => {
-                const protection = orders.find(
-                  (order) => order.symbol === position.symbol && order.purpose === "STOP",
-                );
-                const reducing = busyAction?.startsWith(`reduce:${position.symbol}`) ?? false;
-                return (
-                  <tr className="border-t border-line hover:bg-panel-soft/40" key={position.symbol}>
-                    <td className="px-4 py-4">
-                      <strong className="mr-2 text-sm text-ink">{position.symbol}</strong>
-                      <Badge tone={position.side === "LONG" ? "positive" : "negative"}>
-                        {position.side === "LONG" ? "↗ Long" : "↘ Short"}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-4 font-semibold text-ink tabular-nums">{quantity(position.quantity)} {position.symbol}</td>
-                    <td className="px-4 py-4 tabular-nums"><span className="text-muted">{money(position.entry_price)}</span><span className="mx-2 text-line-strong">→</span><strong className="text-ink">{money(position.mark_price)}</strong></td>
-                    <td className="px-4 py-4 tabular-nums"><strong className="text-ink">{position.leverage}×</strong><span className="mt-1 block text-[9px] text-muted">liq. {money(position.liquidation_price)}</span></td>
-                    <td className={`px-4 py-4 font-bold tabular-nums ${Number(position.unrealized_pnl) >= 0 ? "text-positive" : "text-negative"}`}>{signedMoney(position.unrealized_pnl)}</td>
-                    <td className="px-4 py-4 text-muted tabular-nums">{money(position.funding_paid)}</td>
-                    <td className="px-4 py-4">
-                      {protection ? (
-                        <div><Badge tone="positive">✓ On paper venue</Badge><span className="mt-1 block text-[9px] text-muted">Stop {money(protection.trigger_price ?? protection.limit_price ?? "0")}</span></div>
-                      ) : (
-                        <Badge tone="negative">× Unprotected</Badge>
-                      )}
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="flex justify-end gap-1">
-                        {[0.25, 0.5, 1].map((fraction) => (
-                          <button
-                            key={fraction}
-                            className="rounded border border-line-strong bg-panel-soft px-2 py-1.5 text-[9px] font-bold text-ink hover:border-muted disabled:opacity-40"
-                            onClick={() => onReduce?.(position.symbol, fraction)}
-                            disabled={!onReduce || reducing || Boolean(busyAction && !reducing)}
-                          >
-                            {fraction === 1 ? "Close" : `${fraction * 100}%`}
-                          </button>
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <table className="w-full min-w-[980px] border-separate border-spacing-0 text-[13px]">
+          <thead>
+            <tr>
+              {["Symbol, side", "Size", "Entry → mark", "Lev. / liq.", "Unrealised", "Funding", "Protection", "Reduce"].map((heading) => (
+                <th className={th} key={heading} scope="col">{heading}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {positions.map((position) => {
+              const stop = orders.find((order) => order.symbol === position.symbol && order.purpose === "STOP");
+              const target = orders.find((order) => order.symbol === position.symbol && order.purpose === "TAKE_PROFIT");
+              const reducing = busyAction?.startsWith(`reduce:${position.symbol}`) ?? false;
+              const long = position.side === "LONG";
+              const notional = Number(position.quantity) * Number(position.mark_price);
+              return (
+                <tr className="group" key={position.symbol}>
+                  <th className={`${td} text-left`} scope="row">
+                    {position.symbol}
+                    <div className={long ? "text-positive" : "text-negative"}>{long ? "↗ Long" : "↘ Short"}</div>
+                  </th>
+                  <td className={td}>{quantity(position.quantity)} {position.symbol}<div className="text-muted">{money(notional)}</div></td>
+                  <td className={td}>{money(position.entry_price)}<div className="text-muted">{money(position.mark_price)}</div></td>
+                  <td className={td}>{position.leverage}×<div className="text-muted">liq {money(position.liquidation_price)}</div></td>
+                  <td className={`${td} ${Number(position.unrealized_pnl) >= 0 ? "text-positive" : "text-negative"}`}>{signedMoney(position.unrealized_pnl)}</td>
+                  <td className={td}>{money(position.funding_paid)}</td>
+                  <td className={td}>
+                    {stop ? (
+                      <>
+                        <span className="text-positive">✓ On venue</span>
+                        <div className="text-[#c9cad0]">
+                          SL {money(stop.trigger_price ?? stop.limit_price ?? "0")}
+                          {target && ` · TP ${money(target.trigger_price ?? target.limit_price ?? "0")}`}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-negative">✕ Unprotected</span>
+                    )}
+                  </td>
+                  <td className={td}>
+                    <div className="flex gap-1">
+                      {[0.25, 0.5, 1].map((fraction) => (
+                        <button key={fraction} className={pillButton} onClick={() => onReduce?.(position.symbol, fraction)} disabled={!onReduce || reducing || Boolean(busyAction && !reducing)}>
+                          {fraction === 1 ? "Close" : `${fraction * 100}%`}
+                        </button>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       )}
-    </Surface>
+    </Card>
   );
 }
 
 function OrdersTable({ orders }: { orders: DeskOrder[] }) {
   return (
-    <Surface title={<h2 className="text-sm font-semibold">Open orders · {orders.length}</h2>} meta="Venue protection and working orders">
+    <Card label="Open orders" heading={`Open orders · ${orders.length}`}>
       {orders.length === 0 ? (
-        <EmptyState title="No open orders" body="Protective stop orders appear after an entry fill and disappear when a position closes." />
+        <EmptyState title="No open orders" body="Orders appear here after approval." />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] border-collapse text-left text-[10px]">
-            <thead className="bg-canvas/50 text-[9px] tracking-[0.08em] text-muted uppercase"><tr><th className="px-4 py-3">Client / venue ID</th><th className="px-4 py-3">Purpose</th><th className="px-4 py-3">Side</th><th className="px-4 py-3">Price / trigger</th><th className="px-4 py-3">Quantity</th><th className="px-4 py-3">State</th><th className="px-4 py-3">Updated</th></tr></thead>
-            <tbody>
-              {orders.map((order) => (
-                <tr className="border-t border-line" key={order.id}>
-                  <td className="px-4 py-3 font-mono text-ink"><span className="block">{shortId(order.client_order_id)}</span><span className="mt-1 block text-[9px] text-muted">{order.venue_order_id ? shortId(order.venue_order_id) : "Awaiting venue ID"}</span></td>
-                  <td className="px-4 py-3"><strong className="text-ink">{title(order.purpose)}</strong>{order.reduce_only && <span className="mt-1 block text-[9px] text-muted">Reduce-only</span>}</td>
-                  <td className="px-4 py-3"><Badge tone={order.side === "BUY" ? "positive" : "negative"}>{order.side}</Badge></td>
-                  <td className="px-4 py-3 text-ink tabular-nums">{money(order.trigger_price ?? order.limit_price ?? "0")}</td>
-                  <td className="px-4 py-3 text-ink tabular-nums">{quantity(order.requested_quantity)}</td>
-                  <td className="px-4 py-3"><Badge tone="warning">◐ {title(order.state)}</Badge></td>
-                  <td className="px-4 py-3 text-muted">{relativeTime(order.updated_at)}</td>
-                </tr>
+        <table className="w-full min-w-[820px] border-separate border-spacing-0 text-[13px]">
+          <thead>
+            <tr>
+              {["Client / venue ID", "Purpose", "Side", "Trigger", "Size", "State", "Created"].map((heading) => (
+                <th className={th} key={heading} scope="col">{heading}</th>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </tr>
+          </thead>
+          <tbody>
+            {orders.map((order) => (
+              <tr className="group" key={order.id}>
+                <th className={`${td} text-left`} scope="row">
+                  {shortId(order.client_order_id)}
+                  <div className="font-normal text-muted">{order.venue_order_id ? shortId(order.venue_order_id) : "Awaiting venue ID"}</div>
+                </th>
+                <td className={td}>{title(order.purpose)}{order.reduce_only ? ", reduce-only" : ""}</td>
+                <td className={td}>{title(order.side)}</td>
+                <td className={td}>{money(order.trigger_price ?? order.limit_price ?? "0")}</td>
+                <td className={td}>{quantity(order.requested_quantity)}</td>
+                <td className={td}>◐ {title(order.state)}</td>
+                <td className={td}>{shortTime(order.created_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
-    </Surface>
+    </Card>
   );
 }
 
-function FillsTable({ desk }: { desk: Desk }) {
+function FillsTable({ desk, onOpenHistory }: { desk: Desk; onOpenHistory?: () => void }) {
   return (
-    <Surface title={<h2 className="text-sm font-semibold">Fills · recent</h2>} meta={`${desk.fills.length} recorded fills`}>
+    <Card
+      label="Fills"
+      heading={`Fills · ${desk.fills.length} recent`}
+      aside={onOpenHistory && <button className="border-0 bg-transparent font-semibold text-accent hover:underline" onClick={onOpenHistory}>All history →</button>}
+    >
       {desk.fills.length === 0 ? (
         <EmptyState title="No fills yet" body="Approve a proposal through the deterministic gate to populate the paper execution ledger." />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] border-collapse text-left text-[10px]">
-            <thead className="bg-canvas/50 text-[9px] tracking-[0.08em] text-muted uppercase"><tr><th className="px-4 py-3">Time</th><th className="px-4 py-3">Symbol</th><th className="px-4 py-3">Side</th><th className="px-4 py-3">Quantity</th><th className="px-4 py-3">Price</th><th className="px-4 py-3">Fee</th><th className="px-4 py-3">Network / run</th></tr></thead>
-            <tbody>
-              {desk.fills.map((fill) => (
-                <tr className="border-t border-line hover:bg-panel-soft/40" key={fill.id}>
-                  <td className="px-4 py-3 text-muted">{shortTime(fill.filled_at)}</td>
-                  <td className="px-4 py-3 font-bold text-ink">{fill.symbol}</td>
-                  <td className="px-4 py-3"><Badge tone={fill.side === "BUY" ? "positive" : "negative"}>{fill.side === "BUY" ? "↗ Buy" : "↘ Sell"}</Badge></td>
-                  <td className="px-4 py-3 text-ink tabular-nums">{quantity(fill.quantity)}</td>
-                  <td className="px-4 py-3 text-ink tabular-nums">{money(fill.price)}</td>
-                  <td className="px-4 py-3 text-muted tabular-nums">{money(fill.fee)}</td>
-                  <td className="px-4 py-3 text-muted"><span className="block">{desk.network}</span><span className="mt-1 block font-mono text-[9px]">{shortId(fill.run_id)}</span></td>
-                </tr>
+        <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13px]">
+          <thead>
+            <tr>
+              {["Time (UTC)", "Symbol", "Side", "Quantity", "Price", "Fee", "Network", "Links"].map((heading) => (
+                <th className={th} key={heading} scope="col">{heading}</th>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </tr>
+          </thead>
+          <tbody>
+            {desk.fills.map((fill) => (
+              <tr className="group" key={fill.id}>
+                <th className={`${td} text-left font-normal`} scope="row">{shortTime(fill.filled_at)}</th>
+                <td className={td}>{fill.symbol}</td>
+                <td className={`${td} ${fill.side === "BUY" ? "text-positive" : "text-negative"}`}>{fill.side === "BUY" ? "↗ Buy" : "↘ Sell"}</td>
+                <td className={td}>{quantity(fill.quantity)}</td>
+                <td className={td}>{money(fill.price)}</td>
+                <td className={td}>{money(fill.fee)}</td>
+                <td className={td}>{desk.network}</td>
+                <td className={`${td} text-accent`}>Run {shortId(fill.run_id)} · order</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
-    </Surface>
+    </Card>
   );
 }
 
-function numberTone(value: string | number): "positive" | "negative" | undefined {
-  const numeric = Number(value);
-  if (numeric > 0) return "positive";
-  if (numeric < 0) return "negative";
-  return undefined;
+function tone(value: number): "positive" | "negative" | undefined {
+  return value > 0 ? "positive" : value < 0 ? "negative" : undefined;
 }
