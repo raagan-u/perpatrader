@@ -74,13 +74,32 @@ class DeskFill(DomainModel):
     filled_at: datetime
 
 
+class DeskOrder(DomainModel):
+    id: UUID
+    run_id: UUID
+    parent_order_id: UUID | None
+    client_order_id: str
+    venue_order_id: str | None
+    symbol: str
+    side: str
+    purpose: str
+    state: str
+    requested_quantity: Decimal
+    filled_quantity: Decimal
+    limit_price: Decimal | None
+    trigger_price: Decimal | None
+    reduce_only: bool
+    created_at: datetime
+    updated_at: datetime
+
+
 class DeskSnapshot(DomainModel):
     network: Network
     model_profile: str
     account: DeskAccount
     positions: tuple[DeskPosition, ...]
     fills: tuple[DeskFill, ...]
-    open_orders: tuple[dict[str, object], ...]
+    open_orders: tuple[DeskOrder, ...]
 
 
 class ExecutionStore(Protocol):
