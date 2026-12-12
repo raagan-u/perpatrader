@@ -484,14 +484,14 @@ function EvidenceTabPanel({ market, preparation }: { market: MarketCollection | 
     );
   }
   return (
-    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
+    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))]">
       {cards.map((card) => (
-        <div className="rounded-xl bg-panel-soft px-4 py-3" key={card.label}>
+        <div className="min-w-0 rounded-xl bg-panel-soft px-4 py-3" key={card.label}>
           <div className="flex flex-wrap justify-between gap-x-2.5">
-            <span className="text-ink-soft">{card.label}</span>
-            <b className={card.tone}>{card.status}</b>
+            <span className="min-w-0 text-ink-soft [overflow-wrap:anywhere]">{card.label}</span>
+            <b className={`min-w-0 [overflow-wrap:anywhere] ${card.tone}`}>{card.status}</b>
           </div>
-          <div className="mt-1 text-[13px] text-muted">{card.detail}</div>
+          <div className="mt-1 text-[13px] text-muted [overflow-wrap:anywhere]">{card.detail}</div>
         </div>
       ))}
     </div>
