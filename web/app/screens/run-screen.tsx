@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
+import { ConfirmDialog } from "../components/confirm-dialog";
 import { Badge, Button, EmptyState, InlineNotice, Metric, ScreenHeader, Surface } from "../components/ui";
 import { money, shortId, shortTime, sumCost, title } from "../lib/format";
-import type { Approval, Artifact, Intent, Pipeline, Run } from "../lib/types";
+import type { Approval, Artifact, Intent, MarketCollection, Pipeline, Run, RunPreparation } from "../lib/types";
 
 const stages = [
   "MARKET_ANALYST",
@@ -21,6 +22,8 @@ export function RunScreen({
   activeRun,
   pipeline,
   approval,
+  market,
+  preparation,
   phase,
   busy,
   selectedSymbol,
@@ -33,6 +36,8 @@ export function RunScreen({
   activeRun: Run | null;
   pipeline: Pipeline | null;
   approval: Approval | null;
+  market: MarketCollection | null;
+  preparation: RunPreparation | null;
   phase: string;
   busy: boolean;
   selectedSymbol: string;
@@ -92,6 +97,8 @@ export function RunScreen({
         </div>
       )}
 
+      {(market || preparation) && <EvidenceReadiness market={market} preparation={preparation} />}
+
       <Surface
         className="p-5"
         title={
@@ -138,6 +145,52 @@ export function RunScreen({
         />
       )}
     </div>
+  );
+}
+
+function EvidenceReadiness({
+  market,
+  preparation,
+}: {
+  market: MarketCollection | null;
+  preparation: RunPreparation | null;
+}) {
+  const fundingPercent = market ? Number(market.funding_rate) * 100 : null;
+  return (
+    <Surface
+      title={<h2 className="text-sm font-semibold">Point-in-time evidence</h2>}
+      meta={market ? `${market.source} · collected ${shortTime(market.collected_at)}` : "Preparing evidence"}
+    >
+      {market && (
+        <div className="grid grid-cols-2 gap-px bg-line lg:grid-cols-6">
+          <Metric label="Mark" value={money(market.mark_price)} />
+          <Metric label="Oracle" value={money(market.oracle_price)} />
+          <Metric label="Funding" value={`${fundingPercent?.toFixed(4)}%`} tone={fundingPercent && fundingPercent > 0 ? "warning" : undefined} />
+          <Metric label="Open interest" value={Number(market.open_interest).toLocaleString("en-US", { maximumFractionDigits: 2 })} detail={market.symbol} />
+          <Metric label="Completed candles" value={String(market.completed_candles)} detail={market.has_forming_candle ? "Forming candle labelled separately" : "No forming candle"} />
+          <Metric label="Top of book" value={market.best_bid && market.best_ask ? `${money(market.best_bid)} / ${money(market.best_ask)}` : "Unavailable"} detail="Bid / ask" />
+        </div>
+      )}
+      {preparation && (
+        <div className="border-t border-line p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div><strong className="text-xs text-ink">Decision readiness</strong><span className="ml-2 text-[9px] text-muted">{preparation.readiness.policy_version}</span></div>
+            <div className="flex gap-2">
+              <Badge tone={preparation.readiness.ready ? "positive" : "negative"}>{preparation.readiness.ready ? "✓ Ready" : `× ${title(preparation.readiness.no_decision_reason ?? "not ready")}`}</Badge>
+              {preparation.crowding && <Badge tone={preparation.crowding.status === "AVAILABLE" ? "info" : "warning"}>Crowding {preparation.crowding.score ?? "—"} · {title(preparation.crowding.label ?? preparation.crowding.status)}</Badge>}
+            </div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {preparation.readiness.checks.map((check) => (
+              <div className={`rounded-lg border p-3 ${check.passed ? "border-positive/20 bg-positive/5" : check.critical ? "border-negative/30 bg-negative/5" : "border-warning/30 bg-warning/5"}`} key={check.name}>
+                <div className="flex items-center justify-between gap-2"><strong className="text-[10px] text-ink">{title(check.name)}</strong><span className={check.passed ? "text-positive" : check.critical ? "text-negative" : "text-warning"}>{check.passed ? "✓" : "!"}</span></div>
+                <p className="mt-1 text-[9px] text-muted">{title(check.reason)}{check.age_seconds !== null ? ` · ${check.age_seconds}s old` : ""} · {check.critical ? "critical" : "optional"}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Surface>
   );
 }
 
@@ -228,12 +281,14 @@ function ApprovalTicket({
   onSizeChange: (value: string) => void;
   onDecide: (action: "APPROVE" | "REJECT") => void;
 }) {
+  const [confirmApproval, setConfirmApproval] = useState(false);
   const isLong = intent.side === "BUY";
   const risk = Math.abs(Number(intent.limit_price) - Number(intent.stop_loss));
   const reward = Math.abs(Number(intent.take_profit) - Number(intent.limit_price));
   const quantity = Number(intent.notional) / Number(intent.limit_price);
 
   return (
+    <>
     <Surface className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
         <div>
@@ -305,7 +360,7 @@ function ApprovalTicket({
           {!approval ? (
             <div className="mt-4 grid grid-cols-[.8fr_1.2fr] gap-2">
               <Button variant="danger" onClick={() => onDecide("REJECT")} disabled={busy}>Reject</Button>
-              <Button variant="primary" onClick={() => onDecide("APPROVE")} disabled={busy}>Approve & gate</Button>
+              <Button variant="primary" onClick={() => setConfirmApproval(true)} disabled={busy}>Approve & gate</Button>
             </div>
           ) : (
             <div className={`mt-4 rounded-lg border p-3 ${approval.status === "FILLED" ? "border-positive/40 bg-positive/10" : "border-negative/40 bg-negative/10"}`}>
@@ -345,6 +400,18 @@ function ApprovalTicket({
         </div>
       )}
     </Surface>
+    <ConfirmDialog
+      open={confirmApproval}
+      eyebrow="Execution confirmation"
+      title={`Submit ${intent.side} ${money(size)} ${intent.symbol} to PAPER?`}
+      description="The deterministic risk gate runs again first. Approval does not guarantee a fill, and the resulting revision is immutable."
+      details={<div className="grid grid-cols-2 gap-3"><span><small className="block text-[9px] text-muted">Limit</small>{money(intent.limit_price)}</span><span><small className="block text-[9px] text-muted">Protection</small>{money(intent.stop_loss)} stop</span></div>}
+      confirmLabel={`Confirm ${intent.side}`}
+      busy={busy}
+      onClose={() => setConfirmApproval(false)}
+      onConfirm={() => { setConfirmApproval(false); onDecide("APPROVE"); }}
+    />
+    </>
   );
 }
 

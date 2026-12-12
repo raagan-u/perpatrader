@@ -1,21 +1,32 @@
 "use client";
 
-import { FormEvent, useCallback, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { AppShell } from "./components/app-shell";
+import { ConfirmDialog } from "./components/confirm-dialog";
+import { Button } from "./components/ui";
+import { ApiError, apiJson, followRunEvents, loadRunEvents } from "./lib/api";
+import { money } from "./lib/format";
 import type {
   Approval,
   Desk,
+  MarketCollection,
+  Pipeline,
+  Reconciliation,
+  Reduction,
   Run,
+  RunEvent,
+  RunPreparation,
   Tab,
 } from "./lib/types";
-import type { Pipeline } from "./lib/types";
 import { DeskScreen } from "./screens/desk-screen";
 import { HistoryScreen } from "./screens/history-screen";
 import { RunScreen } from "./screens/run-screen";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const DEFAULT_TOKEN = "local-dev-trader-token";
+
+type PendingReduction = { symbol: string; fraction: number };
+
 export function TradingDesk() {
   const [token, setToken] = useState("");
   const [tokenInput, setTokenInput] = useState(DEFAULT_TOKEN);
@@ -23,91 +34,435 @@ export function TradingDesk() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [activeRun, setActiveRun] = useState<Run | null>(null);
   const [historyRun, setHistoryRun] = useState<Run | null>(null);
+  const [historyEvents, setHistoryEvents] = useState<RunEvent[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [selectedSymbol, setSelectedSymbol] = useState("BTC");
+  const [market, setMarket] = useState<MarketCollection | null>(null);
+  const [preparation, setPreparation] = useState<RunPreparation | null>(null);
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [approval, setApproval] = useState<Approval | null>(null);
   const [desk, setDesk] = useState<Desk | null>(null);
+  const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [size, setSize] = useState("1000");
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [phase, setPhase] = useState("Ready to open a point-in-time run.");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [killDialogOpen, setKillDialogOpen] = useState(false);
+  const [flattenOnKill, setFlattenOnKill] = useState(false);
+  const [pendingReduction, setPendingReduction] = useState<PendingReduction | null>(null);
+  const streamAbort = useRef<AbortController | null>(null);
 
-  const request = useCallback(async <T,>(path: string, init?: RequestInit): Promise<T> => {
-    const response = await fetch(`${API_URL}${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers } });
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(String(payload.detail ?? response.statusText));
-    }
-    return response.json() as Promise<T>;
-  }, [token]);
+  const request = useCallback(
+    <T,>(path: string, init?: RequestInit) => apiJson<T>(token, path, init),
+    [token],
+  );
 
-  const refresh = useCallback(async () => {
+  const handleFailure = useCallback((cause: unknown, fallback: string) => {
+    const message = cause instanceof Error ? cause.message : fallback;
+    setError(message || fallback);
+    if (!(cause instanceof ApiError) || cause.status >= 500) setConnected(false);
+  }, []);
+
+  const refresh = useCallback(async (silent = false) => {
     if (!token) return;
-    const [nextDesk, nextRuns] = await Promise.all([request<Desk>("/api/v1/desk"), request<Run[]>("/api/v1/runs")]);
-    setDesk(nextDesk); setRuns(nextRuns);
-  }, [request, token]);
+    if (!silent) setBusyAction("refresh");
+    try {
+      const [nextDesk, nextRuns] = await Promise.all([
+        apiJson<Desk>(token, "/api/v1/desk"),
+        apiJson<Run[]>(token, "/api/v1/runs"),
+      ]);
+      setDesk(nextDesk);
+      setRuns(nextRuns);
+      setConnected(true);
+      setHistoryRun((current) => current ?? nextRuns[0] ?? null);
+    } catch (cause) {
+      handleFailure(cause, "Could not refresh the desk");
+    } finally {
+      if (!silent) setBusyAction(null);
+    }
+  }, [handleFailure, token]);
+
+  useEffect(() => {
+    if (!token) return;
+    const interval = window.setInterval(() => void refresh(true), 15_000);
+    return () => window.clearInterval(interval);
+  }, [refresh, token]);
+
+  useEffect(() => {
+    if (!token || !historyRun) {
+      setHistoryEvents([]);
+      return;
+    }
+    let current = true;
+    setLoadingHistory(true);
+    loadRunEvents(token, historyRun.id)
+      .then((events) => {
+        if (current) {
+          setHistoryEvents(events);
+          setConnected(true);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (current) handleFailure(cause, "Could not load the run audit trail");
+      })
+      .finally(() => {
+        if (current) setLoadingHistory(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [handleFailure, historyRun, token]);
+
+  useEffect(() => () => streamAbort.current?.abort(), []);
 
   async function signIn(event: FormEvent) {
     event.preventDefault();
     const candidate = tokenInput.trim();
     setError(null);
+    setBusyAction("sign-in");
     try {
-      const headers = { Authorization: `Bearer ${candidate}` };
-      const [deskResponse, runsResponse] = await Promise.all([
-        fetch(`${API_URL}/api/v1/desk`, { headers }),
-        fetch(`${API_URL}/api/v1/runs`, { headers }),
+      const [nextDesk, nextRuns] = await Promise.all([
+        apiJson<Desk>(candidate, "/api/v1/desk"),
+        apiJson<Run[]>(candidate, "/api/v1/runs"),
       ]);
-      if (!deskResponse.ok || !runsResponse.ok) throw new Error("Invalid token or API unavailable");
-      setDesk(await deskResponse.json() as Desk);
-      setRuns(await runsResponse.json() as Run[]);
       setToken(candidate);
+      setDesk(nextDesk);
+      setRuns(nextRuns);
+      setHistoryRun(nextRuns[0] ?? null);
+      setConnected(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Sign in failed");
+      handleFailure(cause, "Sign in failed");
+    } finally {
+      setBusyAction(null);
     }
   }
 
   async function startRun() {
-    setBusy(true); setError(null); setApproval(null); setPipeline(null);
+    setBusyAction("run");
+    setError(null);
+    setNotice(null);
+    setApproval(null);
+    setPipeline(null);
+    setPreparation(null);
+    setMarket(null);
+    streamAbort.current?.abort();
+
     try {
       setPhase("Collecting live Hyperliquid evidence…");
-      await request(`/api/v1/market/${selectedSymbol}/collect`, { method: "POST" });
+      const collected = await request<MarketCollection>(`/api/v1/market/${selectedSymbol}/collect`, {
+        method: "POST",
+      });
+      setMarket(collected);
+
       setPhase("Freezing the run clock…");
-      const run = await request<Run>("/api/v1/runs", { method: "POST", body: JSON.stringify({ symbol: selectedSymbol, trader_brief: { source: "desk-ui" } }) });
-      setActiveRun(run); setPhase("Checking point-in-time readiness and crowding…");
-      await request(`/api/v1/runs/${run.id}/prepare`, { method: "POST" });
+      const run = await request<Run>("/api/v1/runs", {
+        method: "POST",
+        body: JSON.stringify({ symbol: selectedSymbol, trader_brief: { source: "desk-ui" } }),
+      });
+      setActiveRun(run);
+
+      const controller = new AbortController();
+      streamAbort.current = controller;
+      void followRunEvents(token, run.id, controller.signal, (runEvent) => {
+        if (runEvent.event_type === "RUN_PREPARED") setPhase("Evidence is frozen; starting independent analysts…");
+        if (runEvent.event_type === "PIPELINE_COMPLETED") setPhase("The agent pipeline completed and persisted its decision.");
+      }).catch((cause: unknown) => {
+        if (!controller.signal.aborted) handleFailure(cause, "Run event stream disconnected");
+      });
+
+      setPhase("Checking point-in-time readiness and crowding…");
+      const prepared = await request<RunPreparation>(`/api/v1/runs/${run.id}/prepare`, {
+        method: "POST",
+      });
+      setPreparation(prepared);
+      if (!prepared.readiness.ready) {
+        setPhase(`Run closed safely as ${prepared.readiness.no_decision_reason ?? "NO_DECISION"}.`);
+        setActiveRun(await request<Run>(`/api/v1/runs/${run.id}`));
+        await refresh(true);
+        return;
+      }
+
       setPhase("Analysts are reviewing; Bull and Bear are preparing cases…");
       const result = await request<Pipeline>(`/api/v1/runs/${run.id}/analyze`, { method: "POST" });
-      setPipeline(result); if (result.intent) setSize(result.intent.notional);
+      setPipeline(result);
+      if (result.intent) setSize(result.intent.notional);
       setPhase(result.intent ? "Proposal ready for your review." : `Run closed as ${result.decision.outcome}.`);
-      setActiveRun(await request<Run>(`/api/v1/runs/${run.id}`)); await refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Run failed"); setPhase("The run stopped safely."); }
-    finally { setBusy(false); }
+      setActiveRun(await request<Run>(`/api/v1/runs/${run.id}`));
+      await refresh(true);
+      setConnected(true);
+    } catch (cause) {
+      handleFailure(cause, "Run failed");
+      setPhase("The run stopped safely. No order was submitted.");
+    } finally {
+      streamAbort.current?.abort();
+      streamAbort.current = null;
+      setBusyAction(null);
+    }
   }
 
   async function decide(action: "APPROVE" | "REJECT") {
     if (!activeRun || !pipeline?.intent) return;
-    setBusy(true); setError(null);
+    const requestedNotional = Number(size);
+    if (action === "APPROVE" && (!Number.isFinite(requestedNotional) || requestedNotional <= 0 || requestedNotional > Number(pipeline.intent.notional))) {
+      setError(`Approved notional must be between $1 and ${money(pipeline.intent.notional)}.`);
+      return;
+    }
+    setBusyAction("approval");
+    setError(null);
     try {
-      setPhase(action === "APPROVE" ? "Re-running every risk check…" : "Recording rejection…");
-      const result = await request<Approval>(`/api/v1/runs/${activeRun.id}/approval`, { method: "POST", body: JSON.stringify({ action, notional: action === "APPROVE" ? size : null }) });
-      setApproval(result); setPhase(result.message); setActiveRun(await request<Run>(`/api/v1/runs/${activeRun.id}`)); await refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Approval failed"); }
-    finally { setBusy(false); }
+      setPhase(action === "APPROVE" ? "Re-running every deterministic risk check…" : "Recording trader rejection…");
+      const result = await request<Approval>(`/api/v1/runs/${activeRun.id}/approval`, {
+        method: "POST",
+        body: JSON.stringify({ action, notional: action === "APPROVE" ? size : null }),
+      });
+      setApproval(result);
+      setPhase(result.message);
+      setNotice(result.message);
+      setActiveRun(await request<Run>(`/api/v1/runs/${activeRun.id}`));
+      await refresh(true);
+    } catch (cause) {
+      handleFailure(cause, "Approval failed");
+    } finally {
+      setBusyAction(null);
+    }
   }
 
-  async function toggleKillSwitch() {
-    if (!desk) return; setBusy(true);
-    try { setDesk(await request<Desk>("/api/v1/desk/kill-switch", { method: "PUT", body: JSON.stringify({ active: !desk.account.kill_switch_active }) })); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Kill switch failed"); }
-    finally { setBusy(false); }
+  async function reconcile() {
+    setBusyAction("reconcile");
+    setError(null);
+    try {
+      const result = await request<Reconciliation>("/api/v1/desk/reconciliation");
+      setReconciliation(result);
+      setNotice(result.healthy ? "Paper positions and protective orders reconciled." : "Reconciliation found differences that need attention.");
+    } catch (cause) {
+      handleFailure(cause, "Reconciliation failed");
+    } finally {
+      setBusyAction(null);
+    }
   }
 
-  if (!token) return <main className="login-shell"><form className="login-card" onSubmit={signIn}><div className="brand-mark">PT</div><p className="kicker">CONTROLLED ACCESS</p><h1>Enter the trading desk</h1><p className="muted">One authenticated trader. Every write is capability checked and audited.</p>{error && <div className="error-banner"><span>{error}</span></div>}<label htmlFor="token">Trader access token</label><input id="token" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} /><button className="primary" type="submit">Open desk <span aria-hidden>→</span></button></form></main>;
+  async function reducePosition() {
+    if (!pendingReduction) return;
+    const action = pendingReduction;
+    setBusyAction(`reduce:${action.symbol}`);
+    setError(null);
+    try {
+      const result = await request<Reduction>(`/api/v1/desk/positions/${action.symbol}/reduce`, {
+        method: "POST",
+        body: JSON.stringify({ fraction: String(action.fraction) }),
+      });
+      setNotice(`${result.message} Realised PnL ${money(result.realized_pnl)}; fee ${money(result.fee)}.`);
+      setPendingReduction(null);
+      await refresh(true);
+      await reconcileAfterMutation();
+    } catch (cause) {
+      handleFailure(cause, "Position reduction failed");
+    } finally {
+      setBusyAction(null);
+    }
+  }
 
-  return <AppShell activeTab={tab} desk={desk} busy={busy} connected={!error} onNavigate={setTab} onKill={toggleKillSwitch}>
-    {error && <div className="error-banner"><strong>Run stopped safely</strong><span>{error}</span></div>}
-    {tab === "run" && <RunScreen activeRun={activeRun} pipeline={pipeline} approval={approval} phase={phase} busy={busy} selectedSymbol={selectedSymbol} size={size} onSymbolChange={setSelectedSymbol} onSizeChange={setSize} onStart={startRun} onDecide={decide} />}
-    {tab === "desk" && <DeskScreen desk={desk} reconciliation={null} busyAction={busy ? "refresh" : null} onRefresh={refresh} />}
-    {tab === "history" && <HistoryScreen runs={runs} selectedRun={historyRun} events={[]} loadingEvents={false} onSelect={setHistoryRun} onOpenRun={(run) => { setActiveRun(run); setTab("run"); }} />}
-  </AppShell>;
+  async function reconcileAfterMutation() {
+    try {
+      setReconciliation(await request<Reconciliation>("/api/v1/desk/reconciliation"));
+    } catch {
+      setReconciliation(null);
+    }
+  }
+
+  async function updateKillSwitch() {
+    if (!desk) return;
+    const activating = !desk.account.kill_switch_active;
+    setBusyAction("kill-switch");
+    setError(null);
+    try {
+      const nextDesk = await request<Desk>("/api/v1/desk/kill-switch", {
+        method: "PUT",
+        body: JSON.stringify({
+          active: activating,
+          flatten_positions: activating && flattenOnKill,
+        }),
+      });
+      setDesk(nextDesk);
+      setNotice(
+        activating
+          ? flattenOnKill
+            ? "Kill switch activated and paper positions flattened."
+            : "Kill switch activated. New exposure is blocked; protective orders remain."
+          : "Paper trading re-armed.",
+      );
+      setKillDialogOpen(false);
+      setFlattenOnKill(false);
+      await reconcileAfterMutation();
+    } catch (cause) {
+      handleFailure(cause, "Kill-switch action failed");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function openHistoricalRun(run: Run) {
+    setActiveRun(run);
+    setSelectedSymbol(run.symbol);
+    setApproval(null);
+    setPreparation(null);
+    setMarket(null);
+    setPhase("Loaded from durable run history.");
+    try {
+      const events = historyRun?.id === run.id ? historyEvents : await loadRunEvents(token, run.id);
+      setPipeline(pipelineFromEvents(run, events));
+      setApproval(approvalFromEvents(run, events));
+    } catch (cause) {
+      handleFailure(cause, "Could not restore the historical run");
+      setPipeline(null);
+    }
+    setTab("run");
+  }
+
+  function navigate(nextTab: Tab) {
+    setTab(nextTab);
+    setError(null);
+    if (nextTab === "history" && !historyRun && runs.length > 0) setHistoryRun(runs[0]);
+  }
+
+  if (!token) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-canvas p-4 text-ink">
+        <form className="w-full max-w-md rounded-2xl border border-line bg-panel p-7 shadow-2xl sm:p-9" onSubmit={signIn}>
+          <div className="grid size-11 place-items-center rounded-xl bg-positive text-base font-black text-canvas">P</div>
+          <p className="mt-7 text-[10px] font-extrabold tracking-[0.14em] text-positive uppercase">Controlled access</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-[-0.045em]">Enter the trading desk</h1>
+          <p className="mt-3 text-sm leading-6 text-muted">One authenticated trader. Every write is capability checked and audited.</p>
+          {error && <div className="mt-5 rounded-lg border border-negative/40 bg-negative/10 p-3 text-xs text-negative" role="alert">{error}</div>}
+          <label className="mt-7 block text-[10px] font-bold tracking-[0.08em] text-ink-soft uppercase" htmlFor="token">Trader access token</label>
+          <input className="mt-2 w-full rounded-lg border border-line-strong bg-canvas px-3 py-3 text-sm outline-none focus:border-positive" id="token" type="password" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} autoComplete="current-password" />
+          <Button className="mt-3 w-full justify-between" variant="primary" type="submit" disabled={busyAction === "sign-in"}>
+            {busyAction === "sign-in" ? "Connecting…" : "Open desk"}<span aria-hidden>→</span>
+          </Button>
+        </form>
+      </main>
+    );
+  }
+
+  const busy = busyAction !== null;
+  const killActive = desk?.account.kill_switch_active ?? false;
+
+  return (
+    <>
+      <AppShell activeTab={tab} desk={desk} busy={busy} connected={connected} onNavigate={navigate} onKill={() => setKillDialogOpen(true)}>
+        {error && (
+          <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-negative/40 bg-negative/10 p-3 text-xs text-negative" role="alert">
+            <div><strong className="block text-ink">Action stopped safely</strong><span className="mt-1 block">{error}</span></div>
+            <button className="text-ink" onClick={() => setError(null)} aria-label="Dismiss error">×</button>
+          </div>
+        )}
+        {notice && (
+          <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-positive/30 bg-positive/10 p-3 text-xs text-positive" role="status">
+            <span>{notice}</span><button className="text-ink" onClick={() => setNotice(null)} aria-label="Dismiss notice">×</button>
+          </div>
+        )}
+        {tab === "run" && (
+          <RunScreen
+            activeRun={activeRun}
+            pipeline={pipeline}
+            approval={approval}
+            market={market}
+            preparation={preparation}
+            phase={phase}
+            busy={busyAction === "run" || busyAction === "approval"}
+            selectedSymbol={selectedSymbol}
+            size={size}
+            onSymbolChange={setSelectedSymbol}
+            onSizeChange={setSize}
+            onStart={startRun}
+            onDecide={decide}
+          />
+        )}
+        {tab === "desk" && (
+          <DeskScreen
+            desk={desk}
+            reconciliation={reconciliation}
+            busyAction={busyAction}
+            onRefresh={() => void refresh()}
+            onReconcile={() => void reconcile()}
+            onReduce={(symbol, fraction) => setPendingReduction({ symbol, fraction })}
+          />
+        )}
+        {tab === "history" && (
+          <HistoryScreen
+            runs={runs}
+            selectedRun={historyRun}
+            events={historyEvents}
+            loadingEvents={loadingHistory}
+            onSelect={setHistoryRun}
+            onOpenRun={(run) => void openHistoricalRun(run)}
+          />
+        )}
+      </AppShell>
+
+      <ConfirmDialog
+        open={killDialogOpen}
+        eyebrow={killActive ? "Re-arm trading" : "Emergency control"}
+        title={killActive ? "Allow new paper exposure again?" : "Activate the kill switch?"}
+        description={killActive ? "Re-arming permits newly approved orders to reach the paper venue again." : "New exposure is blocked immediately. Entry orders are cancelled and venue protection remains active unless you explicitly flatten."}
+        details={!killActive ? <label className="flex cursor-pointer items-start gap-3"><input className="mt-0.5 accent-negative" type="checkbox" checked={flattenOnKill} onChange={(event) => setFlattenOnKill(event.target.checked)} /><span><strong className="block text-ink">Also flatten open positions</strong><small className="mt-1 block leading-4 text-muted">Creates reduce-only paper fills and releases margin. This is explicit and audited.</small></span></label> : undefined}
+        confirmLabel={killActive ? "Re-arm paper desk" : flattenOnKill ? "Kill and flatten" : "Activate kill switch"}
+        confirmTone={killActive ? "primary" : "danger"}
+        busy={busyAction === "kill-switch"}
+        onConfirm={() => void updateKillSwitch()}
+        onClose={() => { setKillDialogOpen(false); setFlattenOnKill(false); }}
+      />
+
+      <ConfirmDialog
+        open={pendingReduction !== null}
+        eyebrow="Reduce-only execution"
+        title={pendingReduction ? `${pendingReduction.fraction === 1 ? "Close" : `Reduce ${pendingReduction.fraction * 100}% of`} ${pendingReduction.symbol}?` : "Reduce position?"}
+        description="This creates a typed reduce-only intent and passes it through the deterministic gate before paper execution. The position cannot flip."
+        confirmLabel={pendingReduction?.fraction === 1 ? "Confirm full close" : "Confirm reduction"}
+        confirmTone="danger"
+        busy={busyAction?.startsWith("reduce:") ?? false}
+        onConfirm={() => void reducePosition()}
+        onClose={() => setPendingReduction(null)}
+      />
+    </>
+  );
+}
+
+function pipelineFromEvents(run: Run, events: RunEvent[]): Pipeline | null {
+  const event = [...events].reverse().find((candidate) => candidate.event_type === "PIPELINE_COMPLETED");
+  if (!event) return null;
+  const payload = event.payload;
+  if (!isRecord(payload.decision) || !Array.isArray(payload.agents)) return null;
+  return {
+    run_id: run.id,
+    status: typeof payload.status === "string" ? payload.status : run.status,
+    decision: payload.decision as Pipeline["decision"],
+    intent: isRecord(payload.intent) ? (payload.intent as Pipeline["intent"]) : null,
+    portfolio_review: isRecord(payload.portfolio_review)
+      ? (payload.portfolio_review as Pipeline["portfolio_review"])
+      : null,
+    artifacts: payload.agents as Pipeline["artifacts"],
+  };
+}
+
+function approvalFromEvents(run: Run, events: RunEvent[]): Approval | null {
+  const event = [...events]
+    .reverse()
+    .find((candidate) => ["PAPER_ORDER_FILLED", "GATE_REJECTED"].includes(candidate.event_type));
+  if (!event || !isRecord(event.payload.intent)) return null;
+  return {
+    run_id: run.id,
+    status: typeof event.payload.status === "string" ? event.payload.status : run.status,
+    intent: event.payload.intent as Approval["intent"],
+    gate: isRecord(event.payload.gate) ? (event.payload.gate as Approval["gate"]) : null,
+    order_id: typeof event.payload.order_id === "string" ? event.payload.order_id : null,
+    fill_id: typeof event.payload.fill_id === "string" ? event.payload.fill_id : null,
+    message: event.event_type === "PAPER_ORDER_FILLED" ? "Approved proposal filled on paper." : "The deterministic gate rejected this proposal.",
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

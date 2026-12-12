@@ -188,3 +188,43 @@ export type MarketCollection = {
   best_bid: string | null;
   best_ask: string | null;
 };
+
+export type ReadinessCheck = {
+  name: string;
+  critical: boolean;
+  passed: boolean;
+  reason: string;
+  age_seconds: number | null;
+  source_id: string | null;
+};
+
+export type CrowdingFeature = {
+  version: string;
+  status: string;
+  direction: string;
+  score: number | null;
+  label: string | null;
+  funding_percentile: string | null;
+  funding_component: string | null;
+  oi_change_24h: string | null;
+  oi_component: string | null;
+  current_funding: string;
+  current_open_interest: string;
+  baseline_open_interest: string | null;
+};
+
+export type RunPreparation = {
+  run_id: string;
+  as_of: string;
+  status: string;
+  readiness: {
+    policy_version: string;
+    as_of: string;
+    ready: boolean;
+    checks: ReadinessCheck[];
+    degradations: string[];
+    no_decision_reason: string | null;
+  };
+  crowding: CrowdingFeature | null;
+  evidence_ids: string[];
+};
