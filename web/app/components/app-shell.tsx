@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { NetworkBanner } from "./network-banner";
 import { relativeTime } from "../lib/format";
 import type { Desk, Tab } from "../lib/types";
 
@@ -68,9 +69,19 @@ export function AppShell({
           <span className="grid size-9 place-items-center rounded-full bg-[#2c2e35] text-xs font-bold" role="img" aria-label="Signed in as trader">TR</span>
         </div>
       </header>
-      <main className="min-w-0 flex-1 px-4 pt-4 pb-10">
+      {!connected && (
+        <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-negative/50 bg-negative/10 px-4 py-2 text-[13px] text-negative" role="alert">
+          <b>↻ Disconnected</b>
+          <span>Reconnecting every 15 seconds. Results received so far are kept. Do not assume orders were sent.</span>
+        </div>
+      )}
+      {network !== "PAPER" && <div className="mx-4 mt-3"><NetworkBanner network={network} /></div>}
+      <main className="min-w-0 flex-1 px-4 pt-4 pb-6">
         <div className="mx-auto w-full max-w-[1600px]">{children}</div>
       </main>
+      <footer className="px-4 pb-4 text-center text-xs text-muted">
+        <button className="border-0 bg-transparent text-muted underline-offset-2 hover:text-ink hover:underline" onClick={() => onNavigate("states")}>Outcomes, safety and states</button>
+      </footer>
     </div>
   );
 }

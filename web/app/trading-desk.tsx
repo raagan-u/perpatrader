@@ -20,6 +20,7 @@ import type {
   Tab,
 } from "./lib/types";
 import { DeskScreen } from "./screens/desk-screen";
+import { StatesScreen } from "./screens/states-screen";
 import { CopilotScreen } from "./screens/copilot-screen";
 import { HistoryScreen } from "./screens/history-screen";
 import { RunScreen } from "./screens/run-screen";
@@ -61,6 +62,11 @@ export function TradingDesk() {
   );
 
   const handleFailure = useCallback((cause: unknown, fallback: string) => {
+    if (cause instanceof ApiError && cause.status === 401) {
+      setToken("");
+      setError("Session expired. Sign in to continue. Nothing was submitted.");
+      return;
+    }
     const message = cause instanceof Error ? cause.message : fallback;
     setError(message || fallback);
     if (!(cause instanceof ApiError) || cause.status >= 500) setConnected(false);
@@ -413,6 +419,7 @@ export function TradingDesk() {
             onConfirmReduce={(symbol, fraction) => void reducePosition({ symbol, fraction })}
           />
         )}
+        {tab === "states" && <StatesScreen />}
       </AppShell>
 
       <ConfirmDialog
