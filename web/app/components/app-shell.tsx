@@ -7,6 +7,7 @@ export const navigation: Array<{ id: Tab; label: string }> = [
   { id: "run", label: "Run" },
   { id: "desk", label: "Desk" },
   { id: "history", label: "History" },
+  { id: "copilot", label: "Copilot" },
 ];
 
 export function AppShell({

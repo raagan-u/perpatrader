@@ -1,4 +1,4 @@
-export type Tab = "run" | "desk" | "history";
+export type Tab = "run" | "desk" | "history" | "copilot";
 
 export type Json = Record<string, unknown>;
 

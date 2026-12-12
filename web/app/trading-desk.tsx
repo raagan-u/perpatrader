@@ -20,6 +20,7 @@ import type {
   Tab,
 } from "./lib/types";
 import { DeskScreen } from "./screens/desk-screen";
+import { CopilotScreen } from "./screens/copilot-screen";
 import { HistoryScreen } from "./screens/history-screen";
 import { RunScreen } from "./screens/run-screen";
 
@@ -243,9 +244,9 @@ export function TradingDesk() {
     }
   }
 
-  async function reducePosition() {
-    if (!pendingReduction) return;
-    const action = pendingReduction;
+  async function reducePosition(requested: PendingReduction | null = pendingReduction) {
+    if (!requested) return;
+    const action = requested;
     setBusyAction(`reduce:${action.symbol}`);
     setError(null);
     try {
@@ -401,6 +402,17 @@ export function TradingDesk() {
             onOpenRun={(run) => void openHistoricalRun(run)}
           />
         )}
+        {tab === "copilot" && (
+          <CopilotScreen
+            desk={desk}
+            runs={runs}
+            busy={busy}
+            onNavigate={navigate}
+            onStartAnalysis={(symbol) => { setSelectedSymbol(symbol); navigate("run"); }}
+            onKill={() => setKillDialogOpen(true)}
+            onConfirmReduce={(symbol, fraction) => void reducePosition({ symbol, fraction })}
+          />
+        )}
       </AppShell>
 
       <ConfirmDialog
@@ -424,7 +436,7 @@ export function TradingDesk() {
         confirmLabel={pendingReduction?.fraction === 1 ? "Confirm full close" : "Confirm reduction"}
         confirmTone="danger"
         busy={busyAction?.startsWith("reduce:") ?? false}
-        onConfirm={() => void reducePosition()}
+        onConfirm={() => void reducePosition(pendingReduction)}
         onClose={() => setPendingReduction(null)}
       />
     </>
