@@ -9,7 +9,9 @@ from sqlalchemy import delete, select
 from perpatrader.application.execution import (
     ApprovalAction,
     ApprovalCommand,
+    ApprovalExecutionService,
     ExecutionCandidate,
+    ReducePositionCommand,
 )
 from perpatrader.domain.orders import OrderIntent, OrderState, OrderType, Side, TimeInForce
 from perpatrader.domain.risk import GateDecision
@@ -23,6 +25,7 @@ from perpatrader.infrastructure.db.models import (
     OrderTransitionRecord,
     PaperAccountRecord,
     PaperPositionRecord,
+    PerpMarketSnapshot,
 )
 from perpatrader.infrastructure.db.session import Database
 
@@ -140,6 +143,58 @@ async def test_paper_fill_persists_lifecycle_partial_fills_and_protective_stop()
             assert len(desk.open_orders) == 1
             assert desk.open_orders[0].purpose == "STOP"
             assert desk.open_orders[0].reduce_only is True
+
+            reduction = await ApprovalExecutionService(store).reduce_position(
+                intent.symbol,
+                ReducePositionCommand(fraction=Decimal("0.5")),
+                actor_id=actor_id,
+            )
+            assert reduction is not None
+            assert reduction.status == "FILLED"
+            requested_half = entry.requested_quantity / Decimal("2")
+            assert Decimal("0") < requested_half - reduction.closed_quantity <= PAPER_LOT_SIZE
+            assert (
+                reduction.remaining_quantity == entry.requested_quantity - reduction.closed_quantity
+            )
+            reduced_position = await session.scalar(
+                select(PaperPositionRecord).where(
+                    PaperPositionRecord.actor_id == actor_id,
+                    PaperPositionRecord.symbol == intent.symbol,
+                )
+            )
+            assert reduced_position is not None
+            assert reduced_position.quantity == reduction.remaining_quantity
+            resized_stop = await session.get(OrderRecord, stop.id)
+            assert resized_stop is not None
+            assert resized_stop.requested_quantity == reduction.remaining_quantity
+            reconciliation = await store.reconcile(actor_id)
+            assert reconciliation.healthy is True
+            assert reconciliation.differences == ()
+
+            full_close = await ApprovalExecutionService(store).reduce_position(
+                intent.symbol,
+                ReducePositionCommand(fraction=Decimal("1")),
+                actor_id=actor_id,
+            )
+            assert full_close is not None
+            assert full_close.status == "FILLED"
+            assert full_close.remaining_quantity == Decimal("0")
+            assert (
+                await session.scalar(
+                    select(PaperPositionRecord).where(
+                        PaperPositionRecord.actor_id == actor_id,
+                        PaperPositionRecord.symbol == intent.symbol,
+                    )
+                )
+                is None
+            )
+            closed_stop = await session.get(OrderRecord, stop.id)
+            assert closed_stop is not None
+            assert closed_stop.state == OrderState.CANCELLED.value
+            final_reconciliation = await store.reconcile(actor_id)
+            assert final_reconciliation.healthy is True
+            assert final_reconciliation.checked_positions == 0
+            assert final_reconciliation.checked_open_orders == 0
     finally:
         async with database.session_factory() as cleanup:
             await cleanup.execute(delete(AuditEvent).where(AuditEvent.actor_id == actor_id))
@@ -154,12 +209,130 @@ async def test_paper_fill_persists_lifecycle_partial_fills_and_protective_stop()
         await database.dispose()
 
 
-def _intent() -> OrderIntent:
+async def test_paper_protective_stop_triggers_from_latest_mark() -> None:
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if database_url is None:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+
+    actor_id = f"paper-stop-{uuid4()}"
+    run_id = uuid4()
+    source_id = f"test:paper-stop:{uuid4()}"
+    intent = _intent(symbol="TSTSTOP")
+    now = datetime.now(UTC)
+    database = Database(database_url)
+    try:
+        async with database.session_factory() as session:
+            session.add_all(
+                [
+                    AnalysisRun(
+                        id=run_id,
+                        symbol=intent.symbol,
+                        as_of=now,
+                        execution_network="PAPER",
+                        analysis_network="MAINNET",
+                        status="AWAITING_APPROVAL",
+                        analysis_outcome="LONG",
+                        proposal_disposition="PROPOSED",
+                        trader_brief={},
+                        config_versions={},
+                        created_by=actor_id,
+                    ),
+                    OrderIntentRecord(
+                        id=intent.intent_id,
+                        run_id=run_id,
+                        revision=1,
+                        symbol=intent.symbol,
+                        side=intent.side.value,
+                        notional=intent.notional,
+                        order_type=intent.order_type.value,
+                        limit_price=intent.limit_price,
+                        leverage=intent.leverage,
+                        stop_loss=intent.stop_loss,
+                        take_profit=intent.take_profit,
+                        reduce_only=False,
+                        time_in_force=intent.time_in_force.value,
+                        thesis=intent.thesis,
+                        invalidation_condition=intent.invalidation_condition,
+                    ),
+                ]
+            )
+            await session.commit()
+            store = SqlAlchemyExecutionStore(session, model_profile="demo")
+            await store.execute(
+                run_id,
+                ExecutionCandidate(
+                    intent=intent,
+                    mark_price=intent.limit_price,
+                    market_available_at=now,
+                    daily_pnl=Decimal("0"),
+                    current_position_notional=Decimal("0"),
+                    total_exposure=Decimal("0"),
+                    account_available_at=now,
+                    kill_switch_active=False,
+                ),
+                intent,
+                ApprovalCommand(action=ApprovalAction.APPROVE),
+                GateDecision(limits_version="test", passed=True, checks=()),
+                actor_id,
+            )
+            session.add(
+                PerpMarketSnapshot(
+                    source_id=source_id,
+                    source="TEST",
+                    network="MAINNET",
+                    symbol=intent.symbol,
+                    observed_at=now,
+                    available_at=now,
+                    ingested_at=now,
+                    mark_price=Decimal("48000"),
+                    oracle_price=Decimal("48000"),
+                    mid_price=Decimal("48000"),
+                    funding_rate=Decimal("0"),
+                    open_interest=Decimal("100"),
+                    day_notional_volume=Decimal("1000000"),
+                )
+            )
+            await session.commit()
+
+            desk = await store.desk(actor_id, model_profile="demo")
+            stop = await session.scalar(
+                select(OrderRecord).where(
+                    OrderRecord.actor_id == actor_id,
+                    OrderRecord.purpose == "STOP",
+                )
+            )
+            assert desk.positions == ()
+            assert desk.open_orders == ()
+            assert stop is not None
+            assert stop.state == OrderState.FILLED.value
+            assert stop.average_fill_price == Decimal("48000")
+            assert (
+                await session.scalar(select(FillRecord).where(FillRecord.order_id == stop.id))
+                is not None
+            )
+    finally:
+        async with database.session_factory() as cleanup:
+            await cleanup.execute(delete(AuditEvent).where(AuditEvent.actor_id == actor_id))
+            await cleanup.execute(
+                delete(PaperPositionRecord).where(PaperPositionRecord.actor_id == actor_id)
+            )
+            await cleanup.execute(
+                delete(PaperAccountRecord).where(PaperAccountRecord.actor_id == actor_id)
+            )
+            await cleanup.execute(delete(AnalysisRun).where(AnalysisRun.id == run_id))
+            await cleanup.execute(
+                delete(PerpMarketSnapshot).where(PerpMarketSnapshot.source_id == source_id)
+            )
+            await cleanup.commit()
+        await database.dispose()
+
+
+def _intent(*, symbol: str = "TSTEXE") -> OrderIntent:
     return OrderIntent(
         intent_id=uuid4(),
         revision=1,
         created_at=datetime.now(UTC),
-        symbol="TSTEXE",
+        symbol=symbol,
         side=Side.BUY,
         notional=Decimal("1000"),
         order_type=OrderType.LIMIT,
@@ -172,3 +345,6 @@ def _intent() -> OrderIntent:
         thesis="Integration fixture",
         invalidation_condition="Protective stop",
     )
+
+
+PAPER_LOT_SIZE = Decimal("0.00001")

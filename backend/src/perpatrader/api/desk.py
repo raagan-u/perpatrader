@@ -1,15 +1,22 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
 from perpatrader.api.auth import Capability, Principal, require_capability
 from perpatrader.api.dependencies import get_execution_service
-from perpatrader.application.execution import ApprovalExecutionService, DeskSnapshot
+from perpatrader.application.execution import (
+    ApprovalExecutionService,
+    DeskSnapshot,
+    ReconciliationResult,
+    ReducePositionCommand,
+    ReductionResult,
+)
 
 router = APIRouter(prefix="/api/v1/desk", tags=["desk"])
 ReadPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_READ))]
 KillPrincipal = Annotated[Principal, Depends(require_capability(Capability.KILL_SWITCH_WRITE))]
+TradePrincipal = Annotated[Principal, Depends(require_capability(Capability.TRADES_APPROVE))]
 ExecutionServiceDependency = Annotated[ApprovalExecutionService, Depends(get_execution_service)]
 
 
@@ -35,3 +42,24 @@ async def set_kill_switch(
     service: ExecutionServiceDependency,
 ) -> DeskSnapshot:
     return await service.store.set_kill_switch(principal.actor_id, active=body.active)
+
+
+@router.post("/positions/{symbol}/reduce", response_model=ReductionResult)
+async def reduce_position(
+    symbol: str,
+    body: ReducePositionCommand,
+    principal: TradePrincipal,
+    service: ExecutionServiceDependency,
+) -> ReductionResult:
+    result = await service.reduce_position(symbol, body, actor_id=principal.actor_id)
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Position not found")
+    return result
+
+
+@router.get("/reconciliation", response_model=ReconciliationResult)
+async def reconcile_paper_desk(
+    principal: ReadPrincipal,
+    service: ExecutionServiceDependency,
+) -> ReconciliationResult:
+    return await service.store.reconcile(principal.actor_id)

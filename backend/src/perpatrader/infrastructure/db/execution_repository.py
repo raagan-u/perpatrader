@@ -16,6 +16,10 @@ from perpatrader.application.execution import (
     DeskPosition,
     DeskSnapshot,
     ExecutionCandidate,
+    ReconciliationResult,
+    ReducePositionCommand,
+    ReductionCandidate,
+    ReductionResult,
 )
 from perpatrader.domain.orders import (
     OrderIntent,
@@ -42,6 +46,7 @@ from perpatrader.infrastructure.db.models import (
     OrderTransitionRecord,
     PaperAccountRecord,
     PaperPositionRecord,
+    PerpMarketSnapshot,
     RunEvent,
 )
 
@@ -326,6 +331,7 @@ class SqlAlchemyExecutionStore:
 
     async def desk(self, actor_id: str, *, model_profile: str) -> DeskSnapshot:
         account = await self._account(actor_id, refresh=False)
+        await self._refresh_positions(actor_id, account)
         positions = (
             await self.session.scalars(
                 select(PaperPositionRecord)
@@ -354,9 +360,11 @@ class SqlAlchemyExecutionStore:
             network=Network.PAPER,
             model_profile=model_profile,
             account=DeskAccount(
-                equity=account.equity,
+                equity=account.equity
+                + sum((row.unrealized_pnl for row in positions), start=Decimal("0")),
                 available_margin=account.available_margin,
-                daily_pnl=account.daily_pnl,
+                daily_pnl=account.daily_pnl
+                + sum((row.unrealized_pnl for row in positions), start=Decimal("0")),
                 kill_switch_active=account.kill_switch_active,
                 updated_at=account.updated_at,
             ),
@@ -389,6 +397,386 @@ class SqlAlchemyExecutionStore:
             ),
             open_orders=tuple(self._desk_order(row) for row in open_orders),
         )
+
+    async def load_reduction_candidate(
+        self, actor_id: str, symbol: str
+    ) -> ReductionCandidate | None:
+        position = await self.session.scalar(
+            select(PaperPositionRecord)
+            .where(
+                PaperPositionRecord.actor_id == actor_id,
+                PaperPositionRecord.symbol == symbol,
+            )
+            .with_for_update()
+        )
+        if position is None:
+            return None
+        entry = await self.session.scalar(
+            select(OrderRecord)
+            .where(
+                OrderRecord.actor_id == actor_id,
+                OrderRecord.purpose == "ENTRY",
+                OrderRecord.state == OrderState.FILLED.value,
+                OrderRecord.submitted_payload["symbol"].as_string() == symbol,
+            )
+            .order_by(OrderRecord.created_at.desc())
+            .limit(1)
+        )
+        if entry is None:
+            return None
+        account = await self._account(actor_id, refresh=True)
+        positions = (
+            await self.session.scalars(
+                select(PaperPositionRecord).where(PaperPositionRecord.actor_id == actor_id)
+            )
+        ).all()
+        total_exposure = sum(
+            (abs(item.quantity * item.mark_price) for item in positions), start=Decimal("0")
+        )
+        return ReductionCandidate(
+            run_id=entry.run_id,
+            entry_order_id=entry.id,
+            symbol=position.symbol,
+            side=position.side,
+            quantity=position.quantity,
+            entry_price=position.entry_price,
+            mark_price=position.mark_price,
+            leverage=position.leverage,
+            market_available_at=position.updated_at,
+            account_available_at=account.updated_at,
+            daily_pnl=account.daily_pnl,
+            total_exposure=total_exposure,
+            kill_switch_active=account.kill_switch_active,
+        )
+
+    async def execute_reduction(
+        self,
+        candidate: ReductionCandidate,
+        intent: OrderIntent,
+        command: ReducePositionCommand,
+        gate: GateDecision,
+        actor_id: str,
+    ) -> ReductionResult:
+        position = await self.session.scalar(
+            select(PaperPositionRecord)
+            .where(
+                PaperPositionRecord.actor_id == actor_id,
+                PaperPositionRecord.symbol == candidate.symbol,
+            )
+            .with_for_update()
+        )
+        if position is None:
+            raise ValueError("position no longer exists")
+        self.session.add(_intent_record(candidate.run_id, intent))
+        await self.session.flush()
+        approval = ApprovalRecord(
+            run_id=candidate.run_id,
+            intent_id=intent.intent_id,
+            intent_revision=intent.revision,
+            action="APPROVE",
+            approved_notional=intent.notional,
+            actor_id=actor_id,
+            reason=command.reason,
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        )
+        gate_row = GateDecisionRecord(
+            run_id=candidate.run_id,
+            intent_id=intent.intent_id,
+            limits_version=gate.limits_version,
+            passed=gate.passed,
+        )
+        self.session.add_all([approval, gate_row])
+        await self.session.flush()
+        self.session.add_all(
+            GateCheckRecord(
+                gate_decision_id=gate_row.id,
+                code=check.code.value,
+                passed=check.passed,
+                observed=check.observed,
+                limit_value=check.limit,
+                message=check.message,
+            )
+            for check in gate.checks
+        )
+        if not gate.passed:
+            await self.session.commit()
+            return ReductionResult(
+                status="GATE_REJECTED",
+                order_id=None,
+                fill_id=None,
+                closed_quantity=Decimal("0"),
+                remaining_quantity=position.quantity,
+                realized_pnl=Decimal("0"),
+                fee=Decimal("0"),
+                gate=gate,
+                message="Risk gate rejected the reduce-only order.",
+            )
+
+        normalized = normalize_order(intent=intent, rules=PAPER_RULES)
+        close_quantity = (
+            position.quantity
+            if command.fraction == Decimal("1")
+            else min(normalized.quantity, position.quantity)
+        )
+        order = OrderRecord(
+            id=uuid4(),
+            run_id=candidate.run_id,
+            intent_id=intent.intent_id,
+            parent_order_id=candidate.entry_order_id,
+            actor_id=actor_id,
+            network=Network.PAPER.value,
+            state=OrderState.INTENT.value,
+            purpose="REDUCE",
+            client_order_id=client_order_id(intent=intent, network=Network.PAPER),
+            venue_order_id=f"paper-reduce-{uuid4()}",
+            requested_quantity=close_quantity,
+            filled_quantity=Decimal("0"),
+            average_fill_price=None,
+            trigger_price=None,
+            submitted_payload=intent.model_dump(mode="json"),
+        )
+        self.session.add(order)
+        await self.session.flush()
+        self._record_initial_state(order)
+        self._transition(order, OrderState.CHECKED, reason="reduce_only_gate_passed")
+        self._transition(order, OrderState.SUBMITTED, reason="paper_reduce_submitted")
+        self._transition(order, OrderState.ACKNOWLEDGED, reason="paper_reduce_acknowledged")
+        fill = self._fill(order, intent, close_quantity, normalized.price)
+        self.session.add(fill)
+        order.filled_quantity = close_quantity
+        order.average_fill_price = normalized.price
+        self._transition(order, OrderState.FILLED, reason="paper_reduce_filled")
+
+        if position.side == "LONG":
+            realized_pnl = (normalized.price - position.entry_price) * close_quantity
+        else:
+            realized_pnl = (position.entry_price - normalized.price) * close_quantity
+        fee = fill.fee
+        remaining = position.quantity - close_quantity
+        account = await self._account(actor_id, refresh=False)
+        account.available_margin += (
+            position.entry_price * close_quantity / Decimal(position.leverage)
+        )
+        account.equity += realized_pnl - fee
+        account.daily_pnl += realized_pnl - fee
+        account.updated_at = datetime.now(UTC)
+
+        stop = await self.session.scalar(
+            select(OrderRecord)
+            .where(
+                OrderRecord.parent_order_id == candidate.entry_order_id,
+                OrderRecord.purpose == "STOP",
+                OrderRecord.state == OrderState.ACKNOWLEDGED.value,
+            )
+            .with_for_update()
+        )
+        if remaining <= 0:
+            if stop is not None:
+                self._transition(stop, OrderState.CANCELLED, reason="position_fully_closed")
+            await self.session.delete(position)
+            remaining = Decimal("0")
+        else:
+            position.quantity = remaining
+            position.unrealized_pnl = (
+                (position.mark_price - position.entry_price) * remaining
+                if position.side == "LONG"
+                else (position.entry_price - position.mark_price) * remaining
+            )
+            position.updated_at = datetime.now(UTC)
+            if stop is not None:
+                stop.requested_quantity = remaining
+                stop.submitted_payload = {**stop.submitted_payload, "quantity": str(remaining)}
+                stop.updated_at = datetime.now(UTC)
+
+        payload: dict[str, Any] = {
+            "symbol": candidate.symbol,
+            "order_id": str(order.id),
+            "closed_quantity": str(close_quantity),
+            "remaining_quantity": str(remaining),
+            "realized_pnl": str(realized_pnl),
+            "fee": str(fee),
+        }
+        self.session.add_all(
+            [
+                RunEvent(
+                    run_id=candidate.run_id,
+                    event_type="PAPER_POSITION_REDUCED",
+                    payload=payload,
+                ),
+                _audit(actor_id, "PAPER_POSITION_REDUCED", candidate.run_id, payload),
+            ]
+        )
+        await self.session.commit()
+        return ReductionResult(
+            status="FILLED",
+            order_id=order.id,
+            fill_id=fill.id,
+            closed_quantity=close_quantity,
+            remaining_quantity=remaining,
+            realized_pnl=realized_pnl,
+            fee=fee,
+            gate=gate,
+            message="Reduce-only paper order filled.",
+        )
+
+    async def reconcile(self, actor_id: str) -> ReconciliationResult:
+        positions = (
+            await self.session.scalars(
+                select(PaperPositionRecord).where(PaperPositionRecord.actor_id == actor_id)
+            )
+        ).all()
+        open_orders = (
+            await self.session.scalars(
+                select(OrderRecord).where(
+                    OrderRecord.actor_id == actor_id,
+                    OrderRecord.state.in_(
+                        (OrderState.ACKNOWLEDGED.value, OrderState.PARTIALLY_FILLED.value)
+                    ),
+                )
+            )
+        ).all()
+        position_symbols = {position.symbol for position in positions}
+        protected_symbols = {
+            str(order.submitted_payload.get("symbol"))
+            for order in open_orders
+            if order.purpose == "STOP"
+        }
+        differences = [
+            f"UNPROTECTED_POSITION:{symbol}"
+            for symbol in sorted(position_symbols - protected_symbols)
+        ]
+        differences.extend(
+            f"ORPHAN_STOP:{symbol}" for symbol in sorted(protected_symbols - position_symbols)
+        )
+        return ReconciliationResult(
+            healthy=not differences,
+            differences=tuple(differences),
+            checked_positions=len(positions),
+            checked_open_orders=len(open_orders),
+        )
+
+    async def _refresh_positions(self, actor_id: str, account: PaperAccountRecord) -> None:
+        positions = (
+            await self.session.scalars(
+                select(PaperPositionRecord)
+                .where(PaperPositionRecord.actor_id == actor_id)
+                .with_for_update()
+            )
+        ).all()
+        changed = False
+        for position in positions:
+            market = await self.session.scalar(
+                select(PerpMarketSnapshot)
+                .where(
+                    PerpMarketSnapshot.network == "MAINNET",
+                    PerpMarketSnapshot.symbol == position.symbol,
+                )
+                .order_by(PerpMarketSnapshot.available_at.desc())
+                .limit(1)
+            )
+            if market is None:
+                continue
+            now = datetime.now(UTC)
+            elapsed_hours = Decimal(str(max((now - position.updated_at).total_seconds(), 0) / 3600))
+            funding_delta = (
+                abs(position.quantity * market.mark_price) * market.funding_rate * elapsed_hours
+            )
+            if position.side == "SHORT":
+                funding_delta = -funding_delta
+            position.funding_paid += funding_delta
+            account.equity -= funding_delta
+            account.daily_pnl -= funding_delta
+            position.mark_price = market.mark_price
+            position.unrealized_pnl = (
+                (market.mark_price - position.entry_price) * position.quantity
+                if position.side == "LONG"
+                else (position.entry_price - market.mark_price) * position.quantity
+            )
+            position.updated_at = now
+            changed = True
+
+            stop = await self.session.scalar(
+                select(OrderRecord)
+                .where(
+                    OrderRecord.actor_id == actor_id,
+                    OrderRecord.purpose == "STOP",
+                    OrderRecord.state == OrderState.ACKNOWLEDGED.value,
+                    OrderRecord.submitted_payload["symbol"].as_string() == position.symbol,
+                )
+                .order_by(OrderRecord.created_at.desc())
+                .limit(1)
+                .with_for_update()
+            )
+            if stop is None or stop.trigger_price is None:
+                continue
+            triggered = (position.side == "LONG" and market.mark_price <= stop.trigger_price) or (
+                position.side == "SHORT" and market.mark_price >= stop.trigger_price
+            )
+            if not triggered:
+                continue
+
+            close_side = Side.SELL if position.side == "LONG" else Side.BUY
+            stop_intent = OrderIntent(
+                intent_id=stop.intent_id,
+                revision=1,
+                created_at=stop.created_at,
+                symbol=position.symbol,
+                side=close_side,
+                notional=position.quantity * market.mark_price,
+                order_type=OrderType.LIMIT,
+                limit_price=market.mark_price,
+                leverage=position.leverage,
+                stop_loss=None,
+                take_profit=market.mark_price,
+                reduce_only=True,
+                time_in_force=TimeInForce.IOC,
+                thesis="Pre-authorized protective stop triggered.",
+                invalidation_condition="Position is already protected by this resting trigger.",
+            )
+            fill = self._fill(stop, stop_intent, position.quantity, market.mark_price)
+            self.session.add(fill)
+            stop.filled_quantity = position.quantity
+            stop.average_fill_price = market.mark_price
+            self._transition(
+                stop,
+                OrderState.FILLED,
+                reason="protective_stop_triggered",
+                payload={"mark_price": str(market.mark_price)},
+            )
+            realized = (
+                (market.mark_price - position.entry_price) * position.quantity
+                if position.side == "LONG"
+                else (position.entry_price - market.mark_price) * position.quantity
+            )
+            account.available_margin += (
+                position.entry_price * position.quantity / Decimal(position.leverage)
+            )
+            account.equity += realized - fill.fee
+            account.daily_pnl += realized - fill.fee
+            account.updated_at = now
+            payload: dict[str, Any] = {
+                "symbol": position.symbol,
+                "order_id": str(stop.id),
+                "fill_id": str(fill.id),
+                "trigger_price": str(stop.trigger_price),
+                "fill_price": str(market.mark_price),
+                "realized_pnl": str(realized),
+            }
+            self.session.add_all(
+                [
+                    RunEvent(
+                        run_id=stop.run_id,
+                        event_type="PAPER_STOP_TRIGGERED",
+                        payload=payload,
+                    ),
+                    _audit(actor_id, "PAPER_STOP_TRIGGERED", stop.run_id, payload),
+                ]
+            )
+            await self.session.delete(position)
+
+        if changed:
+            account.updated_at = datetime.now(UTC)
+            await self.session.commit()
 
     async def set_kill_switch(self, actor_id: str, *, active: bool) -> DeskSnapshot:
         account = await self._account(actor_id, refresh=False)

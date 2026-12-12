@@ -100,7 +100,7 @@ class RiskGate:
             ),
             self._check(
                 GateCode.SYMBOL,
-                intent.symbol in limits.allowed_symbols,
+                intent.symbol in limits.allowed_symbols or intent.reduce_only,
                 intent.symbol,
                 ",".join(sorted(limits.allowed_symbols)),
             ),

@@ -84,6 +84,22 @@ def test_kill_switch_blocks_opening_but_allows_reduce_only() -> None:
     assert closing.passed is True
 
 
+def test_reduce_only_exit_remains_allowed_after_symbol_is_removed() -> None:
+    closing = RiskGate().evaluate(
+        intent=intent(
+            symbol="DOGE",
+            side=Side.SELL,
+            reduce_only=True,
+            stop_loss=Decimal("102000"),
+            take_profit=Decimal("96000"),
+        ),
+        context=context(),
+        limits=LIMITS,
+    )
+
+    assert closing.passed is True
+
+
 def test_every_configured_limit_rejects_independently() -> None:
     cases = (
         (GateCode.NETWORK, intent(), context(network=Network.TESTNET)),
