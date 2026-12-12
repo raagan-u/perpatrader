@@ -1,0 +1,75 @@
+# Perp Trading Desk
+
+An auditable multi-agent perpetuals trading desk for Hyperliquid. The first implementation target is a keyless paper-trading vertical slice; testnet and locked-mainnet adapters follow the same contracts.
+
+## Bootstrap
+
+Requirements: Docker 28+, Python 3.12.16, `uv` 0.13.14, Node.js 24.24 LTS and pnpm 12.29.
+
+```bash
+cp .env.example .env
+make bootstrap
+make migrate
+make check
+make dev
+```
+
+- Web: <http://localhost:3000>
+- API health: <http://localhost:8000/health>
+- API docs: <http://localhost:8000/docs>
+
+The default profile uses the paper network and needs no exchange or paid-model key. See `ARCHITECTURE.md` for the implementation contract and `DECISIONS.md` for the bounded trade-offs.
+
+Sign in to the local web desk with the value of `TRADER_API_TOKEN` (the Compose default is
+`local-dev-trader-token`). From there a reviewer can run the complete evidence → agents → approval
+→ risk gate → paper fill flow, then inspect the resulting position and fill under **Desk**.
+
+## Workspace
+
+```text
+backend/   FastAPI application and domain packages
+web/       Next.js application
+```
+
+Run backend tests with `uv run --project backend pytest -c backend/pyproject.toml` and frontend type checks with `pnpm --dir web typecheck`.
+
+Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The default URL targets the Compose PostgreSQL service from the host; containers receive the internal `db` hostname through `compose.yaml`.
+
+Run endpoints require `Authorization: Bearer $TRADER_API_TOKEN`; health remains public. The initial bearer represents the single authenticated trader and is translated into capabilities server-side. It is a development bootstrap, not the future viewer/trader/admin identity provider.
+
+```bash
+curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"symbol":"BTC"}' http://localhost:8000/api/v1/runs
+```
+
+The authenticated market collector uses Hyperliquid's official Python SDK. A collection stores 30 days of 15-minute candles and funding plus the current perp context and top-20 L2 book. Completed candles and forming-candle revisions are intentionally stored separately.
+
+```bash
+curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  http://localhost:8000/api/v1/market/BTC/collect
+```
+
+For the current vertical slice, collect first so the run's later `as_of` can legitimately reference the observations. Then create and prepare the run:
+
+```bash
+RUN_ID=$(curl -s -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbol":"BTC"}' \
+  http://localhost:8000/api/v1/runs | jq -r .id)
+
+curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  "http://localhost:8000/api/v1/runs/$RUN_ID/prepare"
+
+curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  "http://localhost:8000/api/v1/runs/$RUN_ID/analyze"
+```
+
+Preparation only selects records with `available_at <= as_of`. It persists the evidence references, every readiness check and `crowding_score_v1`; missing or stale critical evidence closes the run as `NO_DECISION` before any model is called.
+
+Without `OPENROUTER_API_KEY`, analysis uses a visibly labelled deterministic demo provider so the
+workflow remains reviewable offline. Set the key and `OPENROUTER_MODEL` to use strict JSON-schema
+outputs through OpenRouter; every response is still validated and persisted before it can advance.
+
+The approval endpoint accepts `APPROVE` or `REJECT`; an optional lower `notional` creates a new
+immutable intent revision. Approval is not execution authority by itself: every approved revision
+must pass the code-only risk gate before the paper venue creates a fill.

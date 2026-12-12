@@ -1,0 +1,63 @@
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+from fastapi import Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from perpatrader.application.execution import ApprovalExecutionService
+from perpatrader.application.market_data import CollectMarketEvidenceService
+from perpatrader.application.pipeline import AgentPipelineService
+from perpatrader.application.preparation import PrepareRunService
+from perpatrader.application.runs import RunService
+from perpatrader.infrastructure.db.execution_repository import SqlAlchemyExecutionStore
+from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
+from perpatrader.infrastructure.db.pipeline_repository import SqlAlchemyPipelineStore
+from perpatrader.infrastructure.db.preparation_repository import SqlAlchemyRunPreparationWriter
+from perpatrader.infrastructure.db.run_repository import SqlAlchemyRunRepository
+
+
+async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
+    async for session in request.app.state.database.session():
+        yield session
+
+
+def get_run_service(session: Annotated[AsyncSession, Depends(get_session)]) -> RunService:
+    return RunService(SqlAlchemyRunRepository(session))
+
+
+def get_market_evidence_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CollectMarketEvidenceService:
+    return CollectMarketEvidenceService(
+        request.app.state.market_source,
+        SqlAlchemyMarketDataRepository(session),
+    )
+
+
+def get_prepare_run_service(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PrepareRunService:
+    runs = SqlAlchemyRunRepository(session)
+    market = SqlAlchemyMarketDataRepository(session)
+    return PrepareRunService(runs, market, SqlAlchemyRunPreparationWriter(session))
+
+
+def get_agent_pipeline_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> AgentPipelineService:
+    return AgentPipelineService(
+        SqlAlchemyRunRepository(session),
+        SqlAlchemyPipelineStore(session),
+        request.app.state.model_provider,
+    )
+
+
+def get_execution_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ApprovalExecutionService:
+    return ApprovalExecutionService(
+        SqlAlchemyExecutionStore(session, model_profile=request.app.state.settings.model_profile)
+    )

@@ -1,0 +1,52 @@
+name: quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: perpatrader_test
+          POSTGRES_USER: perpatrader
+          POSTGRES_PASSWORD: perpatrader
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U perpatrader -d perpatrader_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://perpatrader:perpatrader@localhost:5432/perpatrader_test
+      TEST_DATABASE_URL: postgresql+asyncpg://perpatrader:perpatrader@localhost:5432/perpatrader_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+          run_install: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: uv sync --project backend --frozen
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: uv run --project backend alembic -c backend/alembic.ini upgrade head
+      - run: uv run --project backend ruff check backend/src backend/tests
+      - run: uv run --project backend mypy --config-file backend/pyproject.toml backend/src
+      - run: uv run --project backend pytest -c backend/pyproject.toml
+      - run: pnpm --dir web lint
+      - run: pnpm --dir web typecheck

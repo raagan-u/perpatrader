@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: perpatrader
+      POSTGRES_USER: perpatrader
+      POSTGRES_PASSWORD: perpatrader
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U perpatrader -d perpatrader"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+asyncpg://perpatrader:perpatrader@db:5432/perpatrader
+      EXECUTION_NETWORK: paper
+      MODEL_PROFILE: demo
+      TRADER_API_TOKEN: ${TRADER_API_TOKEN:-local-dev-trader-token}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres-data:
