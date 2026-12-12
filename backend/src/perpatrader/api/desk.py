@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from perpatrader.api.auth import Capability, Principal, require_capability
 from perpatrader.api.dependencies import get_execution_service
@@ -22,6 +22,13 @@ ExecutionServiceDependency = Annotated[ApprovalExecutionService, Depends(get_exe
 
 class KillSwitchRequest(BaseModel):
     active: bool
+    flatten_positions: bool = False
+
+    @model_validator(mode="after")
+    def flatten_requires_activation(self) -> "KillSwitchRequest":
+        if self.flatten_positions and not self.active:
+            raise ValueError("flatten_positions requires active=true")
+        return self
 
 
 @router.get("", response_model=DeskSnapshot)
@@ -41,7 +48,11 @@ async def set_kill_switch(
     principal: KillPrincipal,
     service: ExecutionServiceDependency,
 ) -> DeskSnapshot:
-    return await service.store.set_kill_switch(principal.actor_id, active=body.active)
+    return await service.store.set_kill_switch(
+        principal.actor_id,
+        active=body.active,
+        flatten_positions=body.flatten_positions,
+    )
 
 
 @router.post("/positions/{symbol}/reduce", response_model=ReductionResult)

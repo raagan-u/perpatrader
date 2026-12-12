@@ -89,7 +89,9 @@ class FakeStore:
     async def desk(self, actor_id: str, *, model_profile: str) -> object:
         raise NotImplementedError
 
-    async def set_kill_switch(self, actor_id: str, *, active: bool) -> object:
+    async def set_kill_switch(
+        self, actor_id: str, *, active: bool, flatten_positions: bool = False
+    ) -> object:
         raise NotImplementedError
 
 

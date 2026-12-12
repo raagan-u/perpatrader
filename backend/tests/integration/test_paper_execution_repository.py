@@ -1,10 +1,11 @@
 import os
 from datetime import UTC, datetime
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from perpatrader.application.execution import (
     ApprovalAction,
@@ -325,6 +326,117 @@ async def test_paper_protective_stop_triggers_from_latest_mark() -> None:
             )
             await cleanup.commit()
         await database.dispose()
+
+
+async def test_kill_switch_can_explicitly_flatten_protected_positions() -> None:
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if database_url is None:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+
+    actor_id = f"paper-kill-{uuid4()}"
+    run_id = uuid4()
+    intent = _intent(symbol="TSTKILL")
+    now = datetime.now(UTC)
+    database = Database(database_url)
+    try:
+        async with database.session_factory() as session:
+            store = SqlAlchemyExecutionStore(session, model_profile="demo")
+            await _seed_position(session, store, actor_id, run_id, intent, now)
+
+            desk = await store.set_kill_switch(actor_id, active=True, flatten_positions=True)
+            stop = await session.scalar(
+                select(OrderRecord).where(
+                    OrderRecord.actor_id == actor_id,
+                    OrderRecord.purpose == "STOP",
+                )
+            )
+            assert desk.account.kill_switch_active is True
+            assert desk.positions == ()
+            assert desk.open_orders == ()
+            assert stop is not None
+            assert stop.state == OrderState.FILLED.value
+            transition = await session.scalar(
+                select(OrderTransitionRecord)
+                .where(OrderTransitionRecord.order_id == stop.id)
+                .order_by(OrderTransitionRecord.id.desc())
+                .limit(1)
+            )
+            assert transition is not None
+            assert transition.reason == "kill_switch_flatten"
+    finally:
+        async with database.session_factory() as cleanup:
+            await cleanup.execute(delete(AuditEvent).where(AuditEvent.actor_id == actor_id))
+            await cleanup.execute(
+                delete(PaperPositionRecord).where(PaperPositionRecord.actor_id == actor_id)
+            )
+            await cleanup.execute(
+                delete(PaperAccountRecord).where(PaperAccountRecord.actor_id == actor_id)
+            )
+            await cleanup.execute(delete(AnalysisRun).where(AnalysisRun.id == run_id))
+            await cleanup.commit()
+        await database.dispose()
+
+
+async def _seed_position(
+    session: AsyncSession,
+    store: SqlAlchemyExecutionStore,
+    actor_id: str,
+    run_id: UUID,
+    intent: OrderIntent,
+    now: datetime,
+) -> None:
+    session.add_all(
+        [
+            AnalysisRun(
+                id=run_id,
+                symbol=intent.symbol,
+                as_of=now,
+                execution_network="PAPER",
+                analysis_network="MAINNET",
+                status="AWAITING_APPROVAL",
+                analysis_outcome="LONG",
+                proposal_disposition="PROPOSED",
+                trader_brief={},
+                config_versions={},
+                created_by=actor_id,
+            ),
+            OrderIntentRecord(
+                id=intent.intent_id,
+                run_id=run_id,
+                revision=1,
+                symbol=intent.symbol,
+                side=intent.side.value,
+                notional=intent.notional,
+                order_type=intent.order_type.value,
+                limit_price=intent.limit_price,
+                leverage=intent.leverage,
+                stop_loss=intent.stop_loss,
+                take_profit=intent.take_profit,
+                reduce_only=False,
+                time_in_force=intent.time_in_force.value,
+                thesis=intent.thesis,
+                invalidation_condition=intent.invalidation_condition,
+            ),
+        ]
+    )
+    await session.commit()
+    await store.execute(
+        run_id,
+        ExecutionCandidate(
+            intent=intent,
+            mark_price=intent.limit_price,
+            market_available_at=now,
+            daily_pnl=Decimal("0"),
+            current_position_notional=Decimal("0"),
+            total_exposure=Decimal("0"),
+            account_available_at=now,
+            kill_switch_active=False,
+        ),
+        intent,
+        ApprovalCommand(action=ApprovalAction.APPROVE),
+        GateDecision(limits_version="test", passed=True, checks=()),
+        actor_id,
+    )
 
 
 def _intent(*, symbol: str = "TSTEXE") -> OrderIntent:

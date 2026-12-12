@@ -161,7 +161,9 @@ class ExecutionStore(Protocol):
 
     async def desk(self, actor_id: str, *, model_profile: str) -> DeskSnapshot: ...
 
-    async def set_kill_switch(self, actor_id: str, *, active: bool) -> DeskSnapshot: ...
+    async def set_kill_switch(
+        self, actor_id: str, *, active: bool, flatten_positions: bool = False
+    ) -> DeskSnapshot: ...
 
     async def load_reduction_candidate(
         self, actor_id: str, symbol: str

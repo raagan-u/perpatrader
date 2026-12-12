@@ -88,4 +88,10 @@ curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
 # Report orphan stops or positions without protection; reconciliation never silently overwrites them.
 curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
   http://localhost:8000/api/v1/desk/reconciliation
+
+# Activate the kill switch and deliberately flatten protected paper positions.
+curl -X PUT -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"active":true,"flatten_positions":true}' \
+  http://localhost:8000/api/v1/desk/kill-switch
 ```

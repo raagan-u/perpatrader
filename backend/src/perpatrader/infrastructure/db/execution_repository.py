@@ -715,74 +715,34 @@ class SqlAlchemyExecutionStore:
             if not triggered:
                 continue
 
-            close_side = Side.SELL if position.side == "LONG" else Side.BUY
-            stop_intent = OrderIntent(
-                intent_id=stop.intent_id,
-                revision=1,
-                created_at=stop.created_at,
-                symbol=position.symbol,
-                side=close_side,
-                notional=position.quantity * market.mark_price,
-                order_type=OrderType.LIMIT,
-                limit_price=market.mark_price,
-                leverage=position.leverage,
-                stop_loss=None,
-                take_profit=market.mark_price,
-                reduce_only=True,
-                time_in_force=TimeInForce.IOC,
-                thesis="Pre-authorized protective stop triggered.",
-                invalidation_condition="Position is already protected by this resting trigger.",
-            )
-            fill = self._fill(stop, stop_intent, position.quantity, market.mark_price)
-            self.session.add(fill)
-            stop.filled_quantity = position.quantity
-            stop.average_fill_price = market.mark_price
-            self._transition(
+            await self._fill_stop(
+                actor_id,
+                position,
                 stop,
-                OrderState.FILLED,
+                account,
+                price=market.mark_price,
                 reason="protective_stop_triggered",
-                payload={"mark_price": str(market.mark_price)},
+                event_type="PAPER_STOP_TRIGGERED",
             )
-            realized = (
-                (market.mark_price - position.entry_price) * position.quantity
-                if position.side == "LONG"
-                else (position.entry_price - market.mark_price) * position.quantity
-            )
-            account.available_margin += (
-                position.entry_price * position.quantity / Decimal(position.leverage)
-            )
-            account.equity += realized - fill.fee
-            account.daily_pnl += realized - fill.fee
-            account.updated_at = now
-            payload: dict[str, Any] = {
-                "symbol": position.symbol,
-                "order_id": str(stop.id),
-                "fill_id": str(fill.id),
-                "trigger_price": str(stop.trigger_price),
-                "fill_price": str(market.mark_price),
-                "realized_pnl": str(realized),
-            }
-            self.session.add_all(
-                [
-                    RunEvent(
-                        run_id=stop.run_id,
-                        event_type="PAPER_STOP_TRIGGERED",
-                        payload=payload,
-                    ),
-                    _audit(actor_id, "PAPER_STOP_TRIGGERED", stop.run_id, payload),
-                ]
-            )
-            await self.session.delete(position)
 
         if changed:
             account.updated_at = datetime.now(UTC)
             await self.session.commit()
 
-    async def set_kill_switch(self, actor_id: str, *, active: bool) -> DeskSnapshot:
+    async def set_kill_switch(
+        self,
+        actor_id: str,
+        *,
+        active: bool,
+        flatten_positions: bool = False,
+    ) -> DeskSnapshot:
         account = await self._account(actor_id, refresh=False)
+        await self._refresh_positions(actor_id, account)
         account.kill_switch_active = active
         account.updated_at = datetime.now(UTC)
         cancelled = 0
+        flattened = 0
+        flatten_failures: list[str] = []
         if active:
             open_increase_orders = (
                 await self.session.scalars(
@@ -798,17 +758,123 @@ class SqlAlchemyExecutionStore:
             for order in open_increase_orders:
                 self._transition(order, OrderState.CANCELLED, reason="kill_switch_activated")
                 cancelled += 1
+            if flatten_positions:
+                positions = (
+                    await self.session.scalars(
+                        select(PaperPositionRecord)
+                        .where(PaperPositionRecord.actor_id == actor_id)
+                        .with_for_update()
+                    )
+                ).all()
+                for position in positions:
+                    stop = await self.session.scalar(
+                        select(OrderRecord)
+                        .where(
+                            OrderRecord.actor_id == actor_id,
+                            OrderRecord.purpose == "STOP",
+                            OrderRecord.state == OrderState.ACKNOWLEDGED.value,
+                            OrderRecord.submitted_payload["symbol"].as_string() == position.symbol,
+                        )
+                        .order_by(OrderRecord.created_at.desc())
+                        .limit(1)
+                        .with_for_update()
+                    )
+                    if stop is None:
+                        flatten_failures.append(position.symbol)
+                        continue
+                    await self._fill_stop(
+                        actor_id,
+                        position,
+                        stop,
+                        account,
+                        price=position.mark_price,
+                        reason="kill_switch_flatten",
+                        event_type="PAPER_KILL_FLATTENED",
+                    )
+                    flattened += 1
         self.session.add(
             AuditEvent(
                 actor_id=actor_id,
                 action="KILL_SWITCH_CHANGED",
                 resource_type="paper_account",
                 resource_id=actor_id,
-                payload={"active": active, "cancelled_increase_orders": cancelled},
+                payload={
+                    "active": active,
+                    "cancelled_increase_orders": cancelled,
+                    "flatten_requested": flatten_positions,
+                    "flattened_positions": flattened,
+                    "flatten_failures": flatten_failures,
+                },
             )
         )
         await self.session.commit()
         return await self.desk(actor_id, model_profile=self.model_profile)
+
+    async def _fill_stop(
+        self,
+        actor_id: str,
+        position: PaperPositionRecord,
+        stop: OrderRecord,
+        account: PaperAccountRecord,
+        *,
+        price: Decimal,
+        reason: str,
+        event_type: str,
+    ) -> None:
+        close_side = Side.SELL if position.side == "LONG" else Side.BUY
+        stop_intent = OrderIntent(
+            intent_id=stop.intent_id,
+            revision=1,
+            created_at=stop.created_at,
+            symbol=position.symbol,
+            side=close_side,
+            notional=position.quantity * price,
+            order_type=OrderType.LIMIT,
+            limit_price=price,
+            leverage=position.leverage,
+            stop_loss=None,
+            take_profit=price,
+            reduce_only=True,
+            time_in_force=TimeInForce.IOC,
+            thesis="Pre-authorized reduce-only protection.",
+            invalidation_condition="The position has already been flattened.",
+        )
+        fill = self._fill(stop, stop_intent, position.quantity, price)
+        self.session.add(fill)
+        stop.filled_quantity = position.quantity
+        stop.average_fill_price = price
+        self._transition(
+            stop,
+            OrderState.FILLED,
+            reason=reason,
+            payload={"fill_price": str(price)},
+        )
+        realized = (
+            (price - position.entry_price) * position.quantity
+            if position.side == "LONG"
+            else (position.entry_price - price) * position.quantity
+        )
+        account.available_margin += (
+            position.entry_price * position.quantity / Decimal(position.leverage)
+        )
+        account.equity += realized - fill.fee
+        account.daily_pnl += realized - fill.fee
+        account.updated_at = datetime.now(UTC)
+        payload: dict[str, Any] = {
+            "symbol": position.symbol,
+            "order_id": str(stop.id),
+            "fill_id": str(fill.id),
+            "trigger_price": str(stop.trigger_price),
+            "fill_price": str(price),
+            "realized_pnl": str(realized),
+        }
+        self.session.add_all(
+            [
+                RunEvent(run_id=stop.run_id, event_type=event_type, payload=payload),
+                _audit(actor_id, event_type, stop.run_id, payload),
+            ]
+        )
+        await self.session.delete(position)
 
     def _record_initial_state(self, order: OrderRecord) -> None:
         self.session.add(
