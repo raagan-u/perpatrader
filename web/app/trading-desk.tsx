@@ -331,13 +331,13 @@ export function TradingDesk() {
     return (
       <main className="grid min-h-screen place-items-center bg-canvas p-4 text-ink">
         <form className="w-full max-w-md rounded-2xl border border-line bg-panel p-7 shadow-2xl sm:p-9" onSubmit={signIn}>
-          <div className="grid size-11 place-items-center rounded-xl bg-positive text-base font-black text-canvas">P</div>
-          <p className="mt-7 text-[10px] font-extrabold tracking-[0.14em] text-positive uppercase">Controlled access</p>
+          <div className="grid size-11 place-items-center rounded-xl bg-accent text-base font-black text-canvas">P</div>
+          <p className="mt-7 text-[10px] font-extrabold tracking-[0.14em] text-accent uppercase">Controlled access</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-[-0.045em]">Enter the trading desk</h1>
           <p className="mt-3 text-sm leading-6 text-muted">One authenticated trader. Every write is capability checked and audited.</p>
           {error && <div className="mt-5 rounded-lg border border-negative/40 bg-negative/10 p-3 text-xs text-negative" role="alert">{error}</div>}
           <label className="mt-7 block text-[10px] font-bold tracking-[0.08em] text-ink-soft uppercase" htmlFor="token">Trader access token</label>
-          <input className="mt-2 w-full rounded-lg border border-line-strong bg-canvas px-3 py-3 text-sm outline-none focus:border-positive" id="token" type="password" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} autoComplete="current-password" />
+          <input className="mt-2 w-full rounded-lg border border-line-strong bg-canvas px-3 py-3 text-sm outline-none focus:border-accent" id="token" type="password" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} autoComplete="current-password" />
           <Button className="mt-3 w-full justify-between" variant="primary" type="submit" disabled={busyAction === "sign-in"}>
             {busyAction === "sign-in" ? "Connecting…" : "Open desk"}<span aria-hidden>→</span>
           </Button>

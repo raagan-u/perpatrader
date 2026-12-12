@@ -8,14 +8,14 @@ export function Button({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
   const variants: Record<ButtonVariant, string> = {
-    primary: "border-positive bg-positive text-canvas hover:bg-[#a5e6bf]",
-    secondary: "border-line-strong bg-panel-soft text-ink hover:border-muted hover:bg-[#2c2e35]",
-    danger: "border-negative/50 bg-negative/10 text-negative hover:bg-negative/20",
+    primary: "border-accent bg-accent text-canvas hover:brightness-95",
+    secondary: "border-muted/60 bg-transparent text-ink hover:border-ink hover:bg-panel-soft",
+    danger: "border-negative bg-transparent text-negative hover:bg-negative/10",
     ghost: "border-transparent bg-transparent text-muted hover:bg-panel-soft hover:text-ink",
   };
   return (
     <button
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-positive disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`.trim()}
+      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full border px-5 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`.trim()}
       {...props}
     />
   );
@@ -36,7 +36,7 @@ export function Badge({
     info: "border-info/30 bg-info/10 text-info",
   };
   return (
-    <span className={`inline-flex items-center rounded-md border px-2 py-1 text-[10px] font-extrabold tracking-[0.08em] ${tones[tone]}`}>
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-[0.04em] ${tones[tone]}`}>
       {children}
     </span>
   );
@@ -56,8 +56,8 @@ export function ScreenHeader({
   return (
     <div className="mb-7 flex flex-wrap items-end justify-between gap-6">
       <div>
-        {eyebrow && <p className="mb-2 text-[10px] font-extrabold tracking-[0.16em] text-positive uppercase">{eyebrow}</p>}
-        <h1 className="m-0 text-3xl font-semibold tracking-[-0.045em] text-ink sm:text-4xl">{title}</h1>
+        {eyebrow && <p className="mb-2 text-[11px] font-bold tracking-[0.14em] text-accent uppercase">{eyebrow}</p>}
+        <h1 className="m-0 text-3xl font-bold tracking-[-0.03em] text-ink">{title}</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{description}</p>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -77,9 +77,9 @@ export function Surface({
   meta?: ReactNode;
 }) {
   return (
-    <section className={`overflow-hidden rounded-xl border border-line bg-panel shadow-panel ${className}`.trim()}>
+    <section className={`overflow-hidden rounded-2xl bg-panel ${className}`.trim()}>
       {(title || meta) && (
-        <header className="flex min-h-14 items-center justify-between gap-4 border-b border-line px-5 py-3">
+        <header className="flex min-h-12 items-center justify-between gap-4 border-b border-line px-5 py-3">
           <div>{title}</div>
           {meta && <div className="text-xs text-muted">{meta}</div>}
         </header>
@@ -102,8 +102,8 @@ export function Metric({
 }) {
   return (
     <div className="min-w-0 bg-panel px-5 py-4">
-      <span className="mb-2 block text-[10px] font-semibold tracking-[0.1em] text-muted uppercase">{label}</span>
-      <strong className={`block truncate text-xl font-semibold tracking-[-0.025em] tabular-nums ${tone === "positive" ? "text-positive" : tone === "negative" ? "text-negative" : tone === "warning" ? "text-warning" : "text-ink"}`}>{value}</strong>
+      <span className="mb-2 block text-[11px] font-medium text-muted">{label}</span>
+      <strong className={`block truncate text-xl font-bold tabular-nums ${tone === "positive" ? "text-positive" : tone === "negative" ? "text-negative" : tone === "warning" ? "text-warning" : "text-ink"}`}>{value}</strong>
       {detail && <small className="mt-1 block text-[11px] leading-4 text-muted">{detail}</small>}
     </div>
   );
@@ -153,7 +153,7 @@ export function InlineNotice({
 export function LoadingBlock({ label = "Loading" }: { label?: string }) {
   return (
     <div className="flex min-h-52 items-center justify-center gap-3 text-xs text-muted" role="status">
-      <span className="size-4 animate-spin rounded-full border-2 border-line-strong border-t-positive" aria-hidden />
+      <span className="size-4 animate-spin rounded-full border-2 border-line-strong border-t-accent" aria-hidden />
       <span>{label}</span>
     </div>
   );
