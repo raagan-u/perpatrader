@@ -2,18 +2,20 @@
 
 import { FormEvent, useCallback, useMemo, useState } from "react";
 
+import { AppShell } from "./components/app-shell";
+import { EmptyState, Metric } from "./components/ui";
+import { money, shortTime, sumCost, title } from "./lib/format";
+import type {
+  Approval,
+  Desk,
+  Intent,
+  Pipeline,
+  Run,
+  Tab,
+} from "./lib/types";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const DEFAULT_TOKEN = "local-dev-trader-token";
-type Tab = "run" | "desk" | "history";
-type Json = Record<string, unknown>;
-type Run = { id: string; symbol: string; status: string; analysis_outcome: string | null; proposal_disposition: string; as_of: string; created_at: string };
-type Intent = { intent_id: string; revision: number; symbol: string; side: "BUY" | "SELL"; notional: string; limit_price: string; leverage: number; stop_loss: string; take_profit: string; time_in_force: string; thesis: string; invalidation_condition: string };
-type Artifact = { role: string; model: string; latency_ms: number; cost_usd: string; output: Json };
-type Pipeline = { run_id: string; status: string; decision: { outcome: string; confidence: number; summary: string; evidence_ids: string[]; no_trade_reason?: string | null }; intent: Intent | null; portfolio_review: { action: string; rationale: string } | null; artifacts: Artifact[] };
-type GateCheck = { code: string; passed: boolean; observed: string; limit: string | null; message: string };
-type Approval = { status: string; intent: Intent; gate: { passed: boolean; checks: GateCheck[] } | null; order_id: string | null; fill_id: string | null; message: string };
-type Desk = { network: string; model_profile: string; account: { equity: string; available_margin: string; daily_pnl: string; kill_switch_active: boolean; updated_at: string }; positions: Array<{ symbol: string; side: string; quantity: string; entry_price: string; mark_price: string; liquidation_price: string; unrealized_pnl: string; funding_paid: string; leverage: number }>; fills: Array<{ id: string; symbol: string; side: string; price: string; quantity: string; fee: string; filled_at: string }>; open_orders: Json[] };
-
 const stages = ["MARKET_ANALYST", "DERIVATIVES_ANALYST", "SENTIMENT_ANALYST", "BULL_RESEARCHER", "BEAR_RESEARCHER", "JUDGE", "TRADER", "PORTFOLIO_MANAGER"];
 
 export function TradingDesk() {
@@ -102,11 +104,12 @@ export function TradingDesk() {
 
   if (!token) return <main className="login-shell"><form className="login-card" onSubmit={signIn}><div className="brand-mark">PT</div><p className="kicker">CONTROLLED ACCESS</p><h1>Enter the trading desk</h1><p className="muted">One authenticated trader. Every write is capability checked and audited.</p>{error && <div className="error-banner"><span>{error}</span></div>}<label htmlFor="token">Trader access token</label><input id="token" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} /><button className="primary" type="submit">Open desk <span aria-hidden>→</span></button></form></main>;
 
-  return <div className="app-shell">
-    <header className="topbar"><div className="brand"><span className="brand-mark small">PT</span><div><strong>Perp Desk</strong><span>Decision intelligence</span></div></div><div className="safety-strip"><span className="network-badge">● PAPER NETWORK</span><span>Model <b>{desk?.model_profile ?? "demo"}</b></span><button className={desk?.account.kill_switch_active ? "kill active" : "kill"} onClick={toggleKillSwitch} disabled={busy}>{desk?.account.kill_switch_active ? "■ TRADING HALTED" : "◇ Kill switch"}</button></div></header>
-    <aside className="sidebar"><nav aria-label="Desk sections">{(["run", "desk", "history"] as Tab[]).map((item) => <button key={item} className={tab === item ? "nav-item active" : "nav-item"} onClick={() => setTab(item)}><span>{item === "run" ? "⌁" : item === "desk" ? "▦" : "◴"}</span>{item}</button>)}</nav><div className="sidebar-foot"><span className="live-dot" /> API connected</div></aside>
-    <main className="workspace">{error && <div className="error-banner"><strong>Run stopped safely</strong><span>{error}</span></div>}{tab === "run" && <RunView activeRun={activeRun} pipeline={pipeline} approval={approval} phase={phase} busy={busy} size={size} setSize={setSize} startRun={startRun} decide={decide} />}{tab === "desk" && <DeskView desk={desk} />}{tab === "history" && <HistoryView runs={runs} onOpen={(run) => { setActiveRun(run); setTab("run"); }} />}</main>
-  </div>;
+  return <AppShell activeTab={tab} desk={desk} busy={busy} connected={!error} onNavigate={setTab} onKill={toggleKillSwitch}>
+    {error && <div className="error-banner"><strong>Run stopped safely</strong><span>{error}</span></div>}
+    {tab === "run" && <RunView activeRun={activeRun} pipeline={pipeline} approval={approval} phase={phase} busy={busy} size={size} setSize={setSize} startRun={startRun} decide={decide} />}
+    {tab === "desk" && <DeskView desk={desk} />}
+    {tab === "history" && <HistoryView runs={runs} onOpen={(run) => { setActiveRun(run); setTab("run"); }} />}
+  </AppShell>;
 }
 
 function RunView(props: { activeRun: Run | null; pipeline: Pipeline | null; approval: Approval | null; phase: string; busy: boolean; size: string; setSize: (value: string) => void; startRun: () => void; decide: (action: "APPROVE" | "REJECT") => void }) {
@@ -123,15 +126,9 @@ function ApprovalTicket({ intent, decision, review, approval, size, setSize, bus
 }
 
 function DeskView({ desk }: { desk: Desk | null }) {
-  if (!desk) return <Empty title="Loading desk…" body="Fetching the paper ledger." />;
+  if (!desk) return <EmptyState title="Loading desk…" body="Fetching the paper ledger." />;
   return <><div className="page-head"><div><p className="kicker">PAPER PORTFOLIO</p><h1>Trading desk</h1><p className="muted">Capital, exposure, orders and fills from the same auditable ledger.</p></div></div><div className="stat-grid"><Metric label="Equity" value={money(desk.account.equity)} /><Metric label="Available margin" value={money(desk.account.available_margin)} /><Metric label="Daily PnL" value={money(desk.account.daily_pnl)} /><Metric label="Open positions" value={String(desk.positions.length)} /></div><Table title="Positions" empty="No paper positions yet." headers={["Market", "Side", "Size", "Entry", "Mark", "Liquidation", "uPnL", "Funding"]} rows={desk.positions.map((p) => [p.symbol, p.side, Number(p.quantity).toFixed(5), money(p.entry_price), money(p.mark_price), money(p.liquidation_price), money(p.unrealized_pnl), money(p.funding_paid)])} /><Table title="Recent fills" empty="No fills yet. Approve a proposal to populate this ledger." headers={["Time", "Market", "Side", "Quantity", "Price", "Fee"]} rows={desk.fills.map((f) => [shortTime(f.filled_at), f.symbol, f.side, Number(f.quantity).toFixed(5), money(f.price), money(f.fee)])} /></>;
 }
 
-function HistoryView({ runs, onOpen }: { runs: Run[]; onOpen: (run: Run) => void }) { return <><div className="page-head"><div><p className="kicker">AUDIT HISTORY</p><h1>Runs & decisions</h1><p className="muted">Every run remains findable, including safe stops and rejected proposals.</p></div></div><section className="panel"><div className="history-list">{runs.length === 0 ? <Empty title="No runs yet" body="Start a BTC run to create the first audit trail." /> : runs.map((run) => <button className="history-row" key={run.id} onClick={() => onOpen(run)}><span>{shortTime(run.created_at)}</span><strong>{run.symbol}</strong><span className={`side ${(run.analysis_outcome ?? "").toLowerCase()}`}>{run.analysis_outcome ?? "PENDING"}</span><span>{run.status}</span><span>↗</span></button>)}</div></section></>; }
+function HistoryView({ runs, onOpen }: { runs: Run[]; onOpen: (run: Run) => void }) { return <><div className="page-head"><div><p className="kicker">AUDIT HISTORY</p><h1>Runs & decisions</h1><p className="muted">Every run remains findable, including safe stops and rejected proposals.</p></div></div><section className="panel"><div className="history-list">{runs.length === 0 ? <EmptyState title="No runs yet" body="Start a BTC run to create the first audit trail." /> : runs.map((run) => <button className="history-row" key={run.id} onClick={() => onOpen(run)}><span>{shortTime(run.created_at)}</span><strong>{run.symbol}</strong><span className={`side ${(run.analysis_outcome ?? "").toLowerCase()}`}>{run.analysis_outcome ?? "PENDING"}</span><span>{run.status}</span><span>↗</span></button>)}</div></section></>; }
 function Table({ title: heading, headers, rows, empty }: { title: string; headers: string[]; rows: string[][]; empty: string }) { return <section className="panel table-panel"><div className="panel-head"><h2>{heading}</h2><span>{rows.length} records</span></div>{rows.length === 0 ? <p className="empty-copy">{empty}</p> : <div className="table-scroll"><table><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>}</section>; }
-function Metric({ label, value }: { label: string; value: string }) { return <div className="metric"><span>{label}</span><strong>{value}</strong></div>; }
-function Empty({ title: heading, body }: { title: string; body: string }) { return <div className="empty"><strong>{heading}</strong><span>{body}</span></div>; }
-function title(value: string) { return value.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase()); }
-function shortTime(value: string) { return new Intl.DateTimeFormat("en", { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(value)); }
-function money(value: string) { return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(Number(value)); }
-function sumCost(artifacts: Artifact[]) { return `$${artifacts.reduce((sum, item) => sum + Number(item.cost_usd), 0).toFixed(4)}`; }
