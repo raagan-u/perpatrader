@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { AppShell } from "./components/app-shell";
@@ -32,7 +33,11 @@ type PendingReduction = { symbol: string; fraction: number };
 export function TradingDesk() {
   const [token, setToken] = useState("");
   const [tokenInput, setTokenInput] = useState(DEFAULT_TOKEN);
-  const [tab, setTab] = useState<Tab>("run");
+  const pathname = usePathname();
+  const tab = tabFromPath(pathname);
+  const setTab = useCallback((next: Tab) => {
+    if (window.location.pathname !== `/${next}`) window.history.pushState(null, "", `/${next}`);
+  }, []);
   const [runs, setRuns] = useState<Run[]>([]);
   const [activeRun, setActiveRun] = useState<Run | null>(null);
   const [historyRun, setHistoryRun] = useState<Run | null>(null);
@@ -485,4 +490,11 @@ function approvalFromEvents(run: Run, events: RunEvent[]): Approval | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const tabs: Tab[] = ["run", "desk", "history", "copilot", "states"];
+
+function tabFromPath(pathname: string): Tab {
+  const segment = pathname.split("/").filter(Boolean)[0];
+  return tabs.find((candidate) => candidate === segment) ?? "run";
 }
