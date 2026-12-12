@@ -202,7 +202,7 @@ export function TradingDesk() {
     }
   }
 
-  async function decide(action: "APPROVE" | "REJECT") {
+  async function decide(action: "APPROVE" | "REJECT", reason?: string) {
     if (!activeRun || !pipeline?.intent) return;
     const requestedNotional = Number(size);
     if (action === "APPROVE" && (!Number.isFinite(requestedNotional) || requestedNotional <= 0 || requestedNotional > Number(pipeline.intent.notional))) {
@@ -215,7 +215,7 @@ export function TradingDesk() {
       setPhase(action === "APPROVE" ? "Re-running every deterministic risk check…" : "Recording trader rejection…");
       const result = await request<Approval>(`/api/v1/runs/${activeRun.id}/approval`, {
         method: "POST",
-        body: JSON.stringify({ action, notional: action === "APPROVE" ? size : null }),
+        body: JSON.stringify({ action, notional: action === "APPROVE" ? size : null, reason: reason ?? null }),
       });
       setApproval(result);
       setPhase(result.message);

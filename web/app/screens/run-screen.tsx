@@ -1,22 +1,17 @@
 import { useMemo, useState } from "react";
 
-import { ConfirmDialog } from "../components/confirm-dialog";
-import { Badge, Button, EmptyState, InlineNotice, Metric, ScreenHeader, Surface } from "../components/ui";
+import { Badge } from "../components/ui";
 import { money, shortId, shortTime, sumCost, title } from "../lib/format";
 import type { Approval, Artifact, Intent, MarketCollection, Pipeline, Run, RunPreparation } from "../lib/types";
 
-const stages = [
-  "MARKET_ANALYST",
-  "DERIVATIVES_ANALYST",
-  "SENTIMENT_ANALYST",
-  "BULL_RESEARCHER",
-  "BEAR_RESEARCHER",
-  "JUDGE",
-  "TRADER",
-  "PORTFOLIO_MANAGER",
-];
-
 const symbols = ["BTC", "ETH", "SOL"] as const;
+const analysts = ["MARKET_ANALYST", "DERIVATIVES_ANALYST", "SENTIMENT_ANALYST"];
+const debaters = ["BULL_RESEARCHER", "BEAR_RESEARCHER"];
+const deciders = ["JUDGE", "TRADER", "PORTFOLIO_MANAGER"];
+const agentTotal = analysts.length + debaters.length + deciders.length;
+
+type EvidenceTab = "evidence" | "agents" | "debate";
+type TicketStep = "idle" | "confirm" | "resize" | "reject";
 
 export function RunScreen({
   activeRun,
@@ -45,222 +40,236 @@ export function RunScreen({
   onSymbolChange: (symbol: string) => void;
   onSizeChange: (value: string) => void;
   onStart: () => void;
-  onDecide: (action: "APPROVE" | "REJECT") => void;
+  onDecide: (action: "APPROVE" | "REJECT", reason?: string) => void;
 }) {
-  const artifacts = useMemo(
-    () => new Map(pipeline?.artifacts.map((artifact) => [artifact.role, artifact])),
-    [pipeline],
-  );
-  const outcome = pipeline?.decision.outcome ?? activeRun?.analysis_outcome;
+  const [tab, setTab] = useState<EvidenceTab>("evidence");
+  const artifacts = useMemo(() => new Map(pipeline?.artifacts.map((artifact) => [artifact.role, artifact])), [pipeline]);
+  const intent = pipeline?.intent ?? null;
+  const latency = pipeline ? pipeline.artifacts.reduce((sum, artifact) => sum + artifact.latency_ms, 0) / 1000 : null;
 
   return (
-    <div className="space-y-4">
-      <ScreenHeader
-        eyebrow="Decision run"
-        title="Evidence to execution"
-        description="Follow the market snapshot, independent research and every safety hand-off before an order reaches paper execution."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-lg border border-line bg-panel p-1" aria-label="Select market">
-              {symbols.map((symbol) => (
-                <button
-                  key={symbol}
-                  className={`rounded-md px-3 py-2 text-[11px] font-bold transition ${selectedSymbol === symbol ? "bg-ink text-canvas" : "text-muted hover:text-ink"}`}
-                  onClick={() => onSymbolChange(symbol)}
-                  disabled={busy}
-                  aria-pressed={selectedSymbol === symbol}
-                >
-                  {symbol}
-                </button>
-              ))}
-            </div>
-            <Button variant="primary" onClick={onStart} disabled={busy}>
-              {busy ? "Running analysis…" : `Run ${selectedSymbol} analysis`}
-              <span aria-hidden>↗</span>
-            </Button>
-          </div>
-        }
-      />
-
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
-        <Metric label="Run status" value={activeRun?.status ? title(activeRun.status) : "Not started"} />
-        <Metric label="As of" value={activeRun ? shortTime(activeRun.as_of) : "Live on start"} />
-        <Metric label="Analysis" value={outcome ? title(outcome) : "Pending"} tone={outcomeTone(outcome)} />
-        <Metric label="Confidence" value={pipeline ? `${pipeline.decision.confidence}/100` : "—"} detail={pipeline ? `${pipeline.decision.evidence_ids.length} cited inputs` : "Awaiting a completed judge decision"} />
-      </div>
-
-      {activeRun && (
-        <div className="grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3">
-          <LifecycleStep number="1" label="Analysis" value={outcome ? title(outcome) : title(activeRun.status)} complete={Boolean(outcome)} />
-          <LifecycleStep number="2" label="Proposal" value={title(activeRun.proposal_disposition)} complete={activeRun.proposal_disposition !== "NOT_CREATED" && activeRun.proposal_disposition !== "PENDING"} />
-          <LifecycleStep number="3" label="Execution" value={approval?.status ? title(approval.status) : pipeline?.intent ? "Awaiting trader" : "Not created"} complete={approval?.status === "FILLED"} />
+    <div className="flex flex-col gap-3">
+      <section aria-label="Start a run" className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-1">
+        <div className="flex gap-[3px] rounded-full bg-panel p-[3px]" role="group" aria-label="Select market">
+          {symbols.map((symbol) => (
+            <button
+              key={symbol}
+              className={`min-h-[30px] rounded-full border-0 px-4 text-sm font-bold transition ${selectedSymbol === symbol ? "bg-ink text-canvas" : "bg-transparent text-[#c9cad0] hover:text-ink"}`}
+              onClick={() => onSymbolChange(symbol)}
+              disabled={busy}
+              aria-pressed={selectedSymbol === symbol}
+            >
+              {symbol}
+            </button>
+          ))}
         </div>
-      )}
+        <Fact label="As of" value={activeRun ? shortTime(activeRun.as_of) : "Now · on start"} />
+        <Fact label="Analysis" value={activeRun ? `${title(activeRun.analysis_network)} public · live` : "Mainnet public · live"} />
+        <Fact label="Execution" value={activeRun ? title(activeRun.execution_network) : "Paper"} />
+        <span className="ml-auto text-muted">
+          {activeRun ? `Run ${shortId(activeRun.id)}` : "No run yet"}
+          {latency !== null && ` · ${latency.toFixed(0)}s · ${sumCost(pipeline!.artifacts)}`}
+        </span>
+        <button
+          className="min-h-9 rounded-full border-[1.5px] border-accent bg-transparent px-5 text-sm font-bold text-accent transition hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={onStart}
+          disabled={busy}
+        >
+          {busy ? "Running analysis…" : "Run analysis"}
+        </button>
+      </section>
 
-      {(market || preparation) && <EvidenceReadiness market={market} preparation={preparation} />}
-
-      <Surface
-        className="p-5"
-        title={
-          <div>
-            <p className="mb-1 text-[10px] font-bold tracking-[0.12em] text-positive uppercase">Agent pipeline</p>
-            <h2 className="text-base font-semibold text-ink">{phase}</h2>
-          </div>
-        }
-        meta={busy ? <span className="text-warning">● In progress</span> : <span>Durable artifacts</span>}
-      >
-        <div className="mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {stages.map((stage, index) => {
-            const artifact = artifacts.get(stage);
-            const running = busy && !pipeline && index === 0;
-            return <AgentStage key={stage} stage={stage} artifact={artifact} running={running} number={index + 1} />;
-          })}
+      <main className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_384px]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <OutcomeCard activeRun={activeRun} pipeline={pipeline} approval={approval} preparation={preparation} phase={phase} busy={busy} />
+          <PlanCard symbol={selectedSymbol} market={market} intent={intent} />
         </div>
 
-        {!activeRun && !busy && (
-          <EmptyState title="No analysis run selected" body="Choose BTC, ETH or SOL and start a run. The desk will collect evidence before any model is called." />
+        {intent && pipeline ? (
+          <ApprovalTicket intent={intent} pipeline={pipeline} approval={approval} preparation={preparation} size={size} busy={busy} onSizeChange={onSizeChange} onDecide={onDecide} />
+        ) : (
+          <section className="flex flex-col justify-center rounded-2xl bg-panel p-5" aria-label="Approval ticket">
+            <h2 className="text-lg font-bold">Approval ticket</h2>
+            <p className="mt-2 text-sm text-muted">
+              {pipeline
+                ? "No proposal was created, so there is nothing to approve."
+                : "A proposal appears here after the Judge, Trader and Portfolio Manager finish. Nothing can be sent to the venue before you approve it."}
+            </p>
+          </section>
         )}
 
-        {pipeline && <DecisionSummary pipeline={pipeline} />}
-      </Surface>
-
-      {pipeline && !pipeline.intent && (
-        <InlineNotice
-          title={pipeline.decision.outcome === "NO_DECISION" ? "No trustworthy decision" : "No trade is the decision"}
-          tone={pipeline.decision.outcome === "NO_DECISION" ? "warning" : "success"}
-        >
-          {pipeline.decision.summary} No approval ticket or order was created.
-        </InlineNotice>
-      )}
-
-      {pipeline?.intent && (
-        <ApprovalTicket
-          intent={pipeline.intent}
-          pipeline={pipeline}
-          approval={approval}
-          size={size}
-          busy={busy}
-          onSizeChange={onSizeChange}
-          onDecide={onDecide}
-        />
-      )}
+        <section aria-label="Evidence and agents" className="rounded-2xl bg-panel px-5 py-3.5 lg:col-span-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <TabButton active={tab === "evidence"} onClick={() => setTab("evidence")}>Evidence</TabButton>
+            <TabButton active={tab === "agents"} onClick={() => setTab("agents")}>Agents ({pipeline?.artifacts.length ?? 0}/{agentTotal})</TabButton>
+            <TabButton active={tab === "debate"} onClick={() => setTab("debate")}>Bull vs Bear</TabButton>
+            <ReadinessSummary preparation={preparation} />
+          </div>
+          <div className="mt-3 min-h-32">
+            {tab === "evidence" && <EvidenceTabPanel market={market} preparation={preparation} />}
+            {tab === "agents" && <AgentsTab artifacts={artifacts} />}
+            {tab === "debate" && <DebateTab artifacts={artifacts} pipeline={pipeline} />}
+          </div>
+        </section>
+      </main>
     </div>
   );
 }
 
-function EvidenceReadiness({
-  market,
-  preparation,
-}: {
-  market: MarketCollection | null;
-  preparation: RunPreparation | null;
-}) {
-  const fundingPercent = market ? Number(market.funding_rate) * 100 : null;
+function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <Surface
-      title={<h2 className="text-sm font-semibold">Point-in-time evidence</h2>}
-      meta={market ? `${market.source} · collected ${shortTime(market.collected_at)}` : "Preparing evidence"}
+    <span className="text-muted">
+      {label} <b className="text-ink">{value}</b>
+    </span>
+  );
+}
+
+function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      className={`min-h-9 rounded-full border-0 px-[18px] text-sm font-bold transition ${active ? "bg-ink text-canvas" : "bg-[#2c2e35] text-ink hover:bg-[#363840]"}`}
+      onClick={onClick}
+      aria-pressed={active}
     >
-      {market && (
-        <div className="grid grid-cols-2 gap-px bg-line lg:grid-cols-6">
-          <Metric label="Mark" value={money(market.mark_price)} />
-          <Metric label="Oracle" value={money(market.oracle_price)} />
-          <Metric label="Funding" value={`${fundingPercent?.toFixed(4)}%`} tone={fundingPercent && fundingPercent > 0 ? "warning" : undefined} />
-          <Metric label="Open interest" value={Number(market.open_interest).toLocaleString("en-US", { maximumFractionDigits: 2 })} detail={market.symbol} />
-          <Metric label="Completed candles" value={String(market.completed_candles)} detail={market.has_forming_candle ? "Forming candle labelled separately" : "No forming candle"} />
-          <Metric label="Top of book" value={market.best_bid && market.best_ask ? `${money(market.best_bid)} / ${money(market.best_ask)}` : "Unavailable"} detail="Bid / ask" />
-        </div>
-      )}
-      {preparation && (
-        <div className="border-t border-line p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div><strong className="text-xs text-ink">Decision readiness</strong><span className="ml-2 text-[9px] text-muted">{preparation.readiness.policy_version}</span></div>
-            <div className="flex gap-2">
-              <Badge tone={preparation.readiness.ready ? "positive" : "negative"}>{preparation.readiness.ready ? "✓ Ready" : `× ${title(preparation.readiness.no_decision_reason ?? "not ready")}`}</Badge>
-              {preparation.crowding && <Badge tone={preparation.crowding.status === "AVAILABLE" ? "info" : "warning"}>Crowding {preparation.crowding.score ?? "—"} · {title(preparation.crowding.label ?? preparation.crowding.status)}</Badge>}
-            </div>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {preparation.readiness.checks.map((check) => (
-              <div className={`rounded-lg border p-3 ${check.passed ? "border-positive/20 bg-positive/5" : check.critical ? "border-negative/30 bg-negative/5" : "border-warning/30 bg-warning/5"}`} key={check.name}>
-                <div className="flex items-center justify-between gap-2"><strong className="text-[10px] text-ink">{title(check.name)}</strong><span className={check.passed ? "text-positive" : check.critical ? "text-negative" : "text-warning"}>{check.passed ? "✓" : "!"}</span></div>
-                <p className="mt-1 text-[9px] text-muted">{title(check.reason)}{check.age_seconds !== null ? ` · ${check.age_seconds}s old` : ""} · {check.critical ? "critical" : "optional"}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </Surface>
+      {children}
+    </button>
   );
 }
 
-function LifecycleStep({
-  number,
-  label,
-  value,
-  complete,
-}: {
-  number: string;
-  label: string;
-  value: string;
-  complete: boolean;
-}) {
+function ReadinessSummary({ preparation }: { preparation: RunPreparation | null }) {
+  if (!preparation) return <span className="ml-auto text-muted">Evidence is collected when a run starts</span>;
+  const failing = preparation.readiness.checks.filter((check) => !check.passed);
+  const critical = failing.filter((check) => check.critical);
+  if (!preparation.readiness.ready) {
+    return <span className="ml-auto font-semibold text-negative">✕ Not ready · {critical.length} critical failure{critical.length === 1 ? "" : "s"}</span>;
+  }
   return (
-    <div className="flex items-center gap-3 bg-panel px-4 py-3">
-      <span className={`grid size-6 place-items-center rounded-full border text-[10px] font-bold ${complete ? "border-positive text-positive" : "border-line-strong text-muted"}`}>
-        {complete ? "✓" : number}
-      </span>
-      <div className="min-w-0">
-        <span className="block text-[9px] font-semibold tracking-[0.1em] text-muted uppercase">{label}</span>
-        <strong className="block truncate text-xs text-ink">{value}</strong>
-      </div>
-    </div>
+    <span className="ml-auto font-semibold text-positive">
+      ✓ Evidence ready{failing.length > 0 ? ` · ${failing.length} optional warning${failing.length === 1 ? "" : "s"}` : ""}
+    </span>
   );
 }
 
-function AgentStage({
-  stage,
-  artifact,
-  running,
-  number,
+function OutcomeCard({
+  activeRun,
+  pipeline,
+  approval,
+  preparation,
+  phase,
+  busy,
 }: {
-  stage: string;
-  artifact?: Artifact;
-  running: boolean;
-  number: number;
+  activeRun: Run | null;
+  pipeline: Pipeline | null;
+  approval: Approval | null;
+  preparation: RunPreparation | null;
+  phase: string;
+  busy: boolean;
 }) {
-  const summary = artifactSummary(artifact);
+  const outcome = pipeline?.decision.outcome ?? activeRun?.analysis_outcome ?? (preparation && !preparation.readiness.ready ? "NO_DECISION" : null);
+  const notReady = preparation && !preparation.readiness.ready;
+  const proposal = activeRun ? title(activeRun.proposal_disposition) : "Not created";
+  const execution = approval?.status ? title(approval.status) : pipeline?.intent ? "Awaiting trader" : "Not submitted";
+  const failedCritical = preparation?.readiness.checks.filter((check) => !check.passed && check.critical) ?? [];
+
   return (
-    <article className={`min-w-0 rounded-lg border p-3 ${artifact ? "border-positive/30 bg-positive/5" : running ? "border-warning/40 bg-warning/5" : "border-line bg-canvas/50"}`}>
-      <div className="flex items-start gap-2.5">
-        <span className={`grid size-6 shrink-0 place-items-center rounded-full border text-[9px] font-bold ${artifact ? "border-positive text-positive" : running ? "border-warning text-warning" : "border-line-strong text-muted"}`}>
-          {artifact ? "✓" : number}
-        </span>
-        <div className="min-w-0 flex-1">
-          <strong className="block truncate text-[10px] tracking-[0.04em] text-ink uppercase">{title(stage)}</strong>
-          <span className="mt-1 block truncate text-[9px] text-muted">
-            {artifact ? `${artifact.model} · ${artifact.latency_ms}ms` : running ? "Working…" : "Waiting"}
+    <section aria-label="Outcome" className="rounded-2xl bg-panel px-4 py-3.5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="flex items-center gap-3">
+          <span className={`grid size-10 place-items-center rounded-xl text-lg font-bold ${outcomeIconTone(outcome)}`} aria-hidden>
+            {outcomeIcon(outcome)}
           </span>
+          <div>
+            <div className="text-xs text-muted">Analysis outcome</div>
+            <div className="text-lg font-bold">{outcome ? outcomeLabel(outcome) : busy ? "Analysing…" : "Not started"}</div>
+          </div>
+          {pipeline && <Badge tone="info">Confidence {pipeline.decision.confidence}</Badge>}
+        </div>
+        <div className="flex min-w-[260px] flex-1 flex-wrap gap-2">
+          <Stage label="1 · Analysis" value={outcome ? outcomeLabel(outcome) : activeRun ? title(activeRun.status) : "Pending"} />
+          <Stage label="2 · Proposal" value={proposal} />
+          <Stage label="3 · Execution" value={execution} />
         </div>
       </div>
-      {summary && <p className="mt-3 line-clamp-3 text-[10px] leading-4 text-ink-soft">{summary}</p>}
-    </article>
+      <p className="mt-2 text-[#d6d7dc]">
+        {pipeline
+          ? pipeline.decision.summary
+          : notReady
+            ? `${title(preparation.readiness.no_decision_reason ?? "Not ready")}. ${failedCritical.map((check) => `${title(check.name)}: ${title(check.reason)}`).join("; ")} No intent was created and this run is not counted as a win or a loss.`
+            : phase}
+      </p>
+      {pipeline && !pipeline.intent && (
+        <p className="mt-1 text-xs text-muted">
+          {pipeline.decision.outcome === "NO_DECISION" ? "No trustworthy decision was reached." : "No acceptable edge. This is a completed decision, not a failure."} No approval ticket or order was created.
+        </p>
+      )}
+    </section>
   );
 }
 
-function DecisionSummary({ pipeline }: { pipeline: Pipeline }) {
-  const decision = pipeline.decision;
+function Stage({ label, value }: { label: string; value: string }) {
   return (
-    <div className="mt-5 grid gap-4 border-t border-line pt-5 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-start">
-      <Badge tone={outcomeBadge(decision.outcome)}>{decision.outcome}</Badge>
-      <div>
-        <strong className="block text-sm leading-6 text-ink">{decision.summary}</strong>
-        <p className="mt-1 text-[10px] text-muted">
-          {decision.evidence_ids.length} evidence items cited · {sumCost(pipeline.artifacts)} model cost
-        </p>
-      </div>
-      <span className="text-xs font-semibold tabular-nums text-ink-soft">Confidence {decision.confidence}/100</span>
+    <div className="min-w-[130px] flex-1 rounded-[10px] border border-line px-2.5 py-1.5">
+      <div className="text-[11px] text-muted">{label}</div>
+      <div className="truncate font-bold">{value}</div>
     </div>
+  );
+}
+
+function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCollection | null; intent: Intent | null }) {
+  const mark = market ? Number(market.mark_price) : intent ? Number(intent.limit_price) : null;
+  const fundingPercent = market ? Number(market.funding_rate) * 100 : null;
+  const levels = intent
+    ? [
+        { key: "target", label: "Target", value: Number(intent.take_profit), tone: "#8fdcb0", dash: "6 5" },
+        { key: "entry", label: "Entry", value: Number(intent.limit_price), tone: "#c9cad0", dash: "2 4" },
+        { key: "stop", label: "Stop", value: Number(intent.stop_loss), tone: "#ff8f80", dash: "6 5" },
+      ]
+    : [];
+  const all = [...levels.map((level) => level.value), ...(mark !== null ? [mark] : [])];
+  const high = Math.max(...all, 0);
+  const low = Math.min(...all, Infinity);
+  const span = high - low || 1;
+  const y = (value: number) => 12 + ((high - value) / span) * 176;
+
+  return (
+    <section aria-label="Price and plan" className="flex min-h-[260px] flex-1 flex-col rounded-2xl bg-panel px-5 pt-[18px] pb-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-[34px] leading-tight font-bold">{mark !== null ? mark.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}</span>
+        <span className="text-muted">{symbol} mark, USD</span>
+        {fundingPercent !== null && <span className={fundingPercent > 0 ? "text-warning" : "text-positive"}>Funding {fundingPercent.toFixed(4)}%</span>}
+        {market && <span className="text-muted">Oracle {money(market.oracle_price)}</span>}
+      </div>
+      {levels.length > 0 && mark !== null ? (
+        <div className="relative mt-5 min-h-[200px] flex-1">
+          <svg className="absolute top-0 left-0 h-[200px] w-[calc(100%-120px)]" viewBox="0 0 620 200" preserveAspectRatio="none" role="img" aria-label={`${symbol} plan: target ${levels[0].value}, entry ${levels[1].value}, stop ${levels[2].value}`}>
+            {levels.map((level) => (
+              <path key={level.key} d={`M0 ${y(level.value)}H620`} stroke={level.tone} strokeDasharray={level.dash} vectorEffect="non-scaling-stroke" fill="none" />
+            ))}
+            <path d={`M0 ${y(mark)}H620`} stroke="#f2f2ee" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none" />
+          </svg>
+          {[...levels, { key: "mark", label: "Mark", value: mark, tone: "#f2f2ee", dash: "" }].map((level) => (
+            <div
+              key={level.key}
+              className="absolute right-0 w-[108px] rounded-lg border bg-panel px-2 py-0.5 text-[11px] leading-snug"
+              style={{ top: `${Math.min(y(level.value) - 17, 164)}px`, borderColor: level.tone, color: level.tone }}
+            >
+              <div>{level.label}</div>
+              <b>{level.value.toLocaleString("en-US", { maximumFractionDigits: 1 })}</b>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-5 grid flex-1 place-items-center rounded-xl border border-dashed border-line-strong px-6 text-center text-sm text-muted">
+          {market ? "Target, entry and stop appear here once a proposal exists." : "Run an analysis to collect a point-in-time market snapshot."}
+        </div>
+      )}
+      {market && (
+        <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-muted">
+          <span>{market.source} · collected {shortTime(market.collected_at)}</span>
+          <span>Bid / ask {market.best_bid && market.best_ask ? `${money(market.best_bid)} / ${money(market.best_ask)}` : "unavailable"}</span>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -268,6 +277,7 @@ function ApprovalTicket({
   intent,
   pipeline,
   approval,
+  preparation,
   size,
   busy,
   onSizeChange,
@@ -276,165 +286,328 @@ function ApprovalTicket({
   intent: Intent;
   pipeline: Pipeline;
   approval: Approval | null;
+  preparation: RunPreparation | null;
   size: string;
   busy: boolean;
   onSizeChange: (value: string) => void;
-  onDecide: (action: "APPROVE" | "REJECT") => void;
+  onDecide: (action: "APPROVE" | "REJECT", reason?: string) => void;
 }) {
-  const [confirmApproval, setConfirmApproval] = useState(false);
+  const [step, setStep] = useState<TicketStep>("idle");
+  const [draft, setDraft] = useState(Number(size));
+  const [reason, setReason] = useState("");
+  const [gateOpen, setGateOpen] = useState(false);
+
   const isLong = intent.side === "BUY";
-  const risk = Math.abs(Number(intent.limit_price) - Number(intent.stop_loss));
-  const reward = Math.abs(Number(intent.take_profit) - Number(intent.limit_price));
-  const quantity = Number(intent.notional) / Number(intent.limit_price);
+  const maxSize = Math.floor(Number(intent.notional));
+  const notional = Number(size);
+  const limit = Number(intent.limit_price);
+  const downside = (notional * Math.abs(limit - Number(intent.stop_loss))) / limit;
+  const upside = (notional * Math.abs(Number(intent.take_profit) - limit)) / limit;
+  const quantity = notional / limit;
+  const review = pipeline.portfolio_review;
+  const crowding = preparation?.crowding;
+  const done = Boolean(approval);
+  const filled = approval?.status === "FILLED";
 
   return (
-    <>
-    <Surface className="p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
+    <aside aria-label="Approval ticket" className="min-w-0">
+      <section className="flex h-full flex-col justify-between gap-2 rounded-2xl bg-accent p-4 text-canvas">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="m-0 text-[19px] font-bold">Approval ticket</h2>
+          <span className="rounded-full border border-canvas px-2.5 py-0.5 text-xs font-bold">REV {intent.revision} · {shortId(intent.intent_id)}</span>
+        </div>
         <div>
-          <p className="mb-1 text-[10px] font-bold tracking-[0.12em] text-positive uppercase">Approval ticket</p>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-semibold">{intent.symbol}</h2>
-            <Badge tone={isLong ? "positive" : "negative"}>{isLong ? "↗ BUY / LONG" : "↘ SELL / SHORT"}</Badge>
+          <div className="font-bold">{isLong ? "↗ BUY / LONG" : "↘ SELL / SHORT"} {intent.symbol} · PAPER · rev {intent.revision}</div>
+          <div className="flex flex-wrap items-baseline gap-x-2.5">
+            <span className="text-[34px] leading-tight font-bold">{money(notional)}</span>
+            <span>≈ {quantity.toFixed(5)} {intent.symbol} · {intent.leverage}×</span>
           </div>
-          <p className="mt-2 text-xs text-muted">
-            {money(intent.notional)} ≈ {quantity.toFixed(5)} {intent.symbol} · {intent.leverage}× · PAPER
-          </p>
         </div>
-        <div className="text-right text-[10px] text-muted">
-          <span className="block rounded border border-line-strong px-2 py-1 font-bold text-ink">REV {intent.revision}</span>
-          <span className="mt-2 block">{shortId(intent.intent_id)}</span>
+        <div className="flex gap-2">
+          <div className="flex-1 rounded-xl bg-canvas p-2.5 text-ink">
+            <div className="text-[11px] text-[#c9cad0]">Planned max downside</div>
+            <div className="text-[21px] font-bold text-negative">−{money(downside)}</div>
+            <div className="text-[11px] text-[#c9cad0]">Stop {money(intent.stop_loss)}</div>
+          </div>
+          <div className="flex-1 rounded-xl border-[1.5px] border-canvas p-2.5">
+            <div className="text-[11px]">Planned upside, gross</div>
+            <div className="text-[21px] font-bold">+{money(upside)}</div>
+            <div className="text-[11px]">Take profit {money(intent.take_profit)}</div>
+          </div>
         </div>
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+          <dt>Order</dt><dd className="m-0 text-right font-bold">{title(intent.order_type)} {money(intent.limit_price)} · {intent.time_in_force}</dd>
+          <dt>Reduce-only</dt><dd className="m-0 text-right font-bold">{intent.reduce_only ? "Yes" : "No"}</dd>
+          <dt>Reward / risk</dt><dd className="m-0 text-right font-bold">{downside > 0 ? `${(upside / downside).toFixed(2)}R` : "—"}</dd>
+          <dt>Crowding</dt><dd className="m-0 text-right font-bold">{crowding ? `${crowding.score ?? "—"} · ${title(crowding.label ?? crowding.status)}` : "Not available"}</dd>
+        </dl>
+        <div className="space-y-0.5 border-t border-canvas/35 pt-2 text-xs">
+          <div><b>Thesis:</b> {intent.thesis}</div>
+          <div><b>Invalid if:</b> {intent.invalidation_condition}</div>
+          {review && <div><b>PM {review.action.toLowerCase()}:</b> {review.rationale}</div>}
+        </div>
+        <button
+          className="flex min-h-12 items-center justify-between gap-2.5 rounded-xl border-[1.5px] border-canvas bg-transparent px-3.5 py-1 text-left font-bold disabled:opacity-60"
+          onClick={() => setGateOpen(true)}
+          disabled={!approval?.gate}
+          aria-haspopup="dialog"
+        >
+          <span>{approval?.gate ? `Risk gate: ${approval.gate.checks.filter((check) => check.passed).length} of ${approval.gate.checks.length} checks pass` : "Risk gate runs when you approve"}</span>
+          <span aria-hidden>{approval?.gate ? "View →" : "◐"}</span>
+        </button>
+
+        {!done && step === "idle" && (
+          <div className="flex flex-col gap-2">
+            <button className="min-h-[46px] rounded-full border-0 bg-canvas font-bold text-ink disabled:opacity-50" onClick={() => setStep("confirm")} disabled={busy}>
+              Approve revision {intent.revision}{notional < maxSize ? ` · ${money(notional)}` : ""}
+            </button>
+            <div className="flex gap-2">
+              <button className="min-h-10 flex-1 rounded-full border-[1.5px] border-canvas bg-transparent font-bold disabled:opacity-50" onClick={() => { setDraft(Math.floor(notional * 0.75) || 1); setStep("resize"); }} disabled={busy}>Reduce size</button>
+              <button className="min-h-10 flex-1 rounded-full border-[1.5px] border-canvas bg-transparent font-bold disabled:opacity-50" onClick={() => setStep("reject")} disabled={busy}>Reject</button>
+            </div>
+          </div>
+        )}
+        {!done && step === "confirm" && (
+          <Panel>
+            <b>Submit {isLong ? "BUY" : "SELL"} {money(notional)} {intent.symbol} to PAPER?</b>
+            <span className="text-[13px]">The risk gate runs again first. Approval does not guarantee a fill.</span>
+            <PanelButton primary onClick={() => { setStep("idle"); onDecide("APPROVE"); }} disabled={busy}>Confirm approval</PanelButton>
+            <PanelButton onClick={() => setStep("idle")}>Back</PanelButton>
+          </Panel>
+        )}
+        {!done && step === "resize" && (
+          <Panel>
+            <label className="font-bold" htmlFor="size">New size: {money(draft)}</label>
+            <input id="size" className="accent-accent" type="range" min={1} max={maxSize} step={1} value={Math.min(draft, maxSize)} onChange={(event) => setDraft(Number(event.target.value))} />
+            <span className="text-[13px]">You can only reduce. Approval sends the smaller size and creates a new revision before the gate runs.</span>
+            <PanelButton primary onClick={() => { onSizeChange(String(Math.min(draft, maxSize))); setStep("idle"); }}>Use this size</PanelButton>
+            <PanelButton onClick={() => setStep("idle")}>Back</PanelButton>
+          </Panel>
+        )}
+        {!done && step === "reject" && (
+          <Panel>
+            <label className="font-bold" htmlFor="why">Reason (optional)</label>
+            <input id="why" className="min-h-10 rounded-lg border border-line-strong bg-panel-soft px-3 text-ink outline-none focus:border-accent" type="text" maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} />
+            <PanelButton primary onClick={() => { setStep("idle"); onDecide("REJECT", reason.trim() || undefined); }} disabled={busy}>Reject proposal</PanelButton>
+            <PanelButton onClick={() => setStep("idle")}>Back</PanelButton>
+          </Panel>
+        )}
+        {done && (
+          <div className="rounded-2xl bg-canvas p-4 text-ink" role="status">
+            <b>{filled ? "✓ Approved, filled on paper" : approval?.status === "REJECTED" ? "Proposal rejected" : `✕ ${title(approval?.status ?? "stopped")}`}</b>
+            <div className="mt-1 text-[13px]">{approval?.message}</div>
+          </div>
+        )}
+      </section>
+
+      {gateOpen && approval?.gate && <GateDialog approval={approval} onClose={() => setGateOpen(false)} />}
+    </aside>
+  );
+}
+
+function Panel({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-2 rounded-2xl bg-canvas p-3 text-ink">{children}</div>;
+}
+
+function PanelButton({ children, primary, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
+  return (
+    <button className={`min-h-10 rounded-full font-bold disabled:opacity-50 ${primary ? "border-0 bg-accent text-canvas" : "border border-[#6b6e78] bg-transparent text-ink"}`} {...props}>
+      {children}
+    </button>
+  );
+}
+
+function GateDialog({ approval, onClose }: { approval: Approval; onClose: () => void }) {
+  const gate = approval.gate!;
+  const failing = gate.checks.filter((check) => !check.passed).length;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button className="absolute inset-0 h-full w-full cursor-default border-0 bg-black/70" aria-label="Close risk gate checks" onClick={onClose} />
+      <section className="relative max-h-full w-[min(660px,100%)] overflow-auto rounded-2xl border border-line-strong bg-panel px-6 py-5 text-ink shadow-2xl" role="dialog" aria-modal="true" aria-label="Risk gate checks">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="m-0 text-[19px] font-bold">Risk gate checks</h2>
+          <button className="min-h-9 rounded-full border border-[#6b6e78] bg-transparent px-4" onClick={onClose}>Close</button>
+        </div>
+        <div className={`mt-0.5 mb-2 font-semibold ${failing ? "text-negative" : "text-positive"}`}>
+          {failing ? `${failing} check${failing === 1 ? "" : "s"} failing` : `${gate.checks.length} of ${gate.checks.length} checks pass`} · {gate.limits_version}
+        </div>
+        <table className="w-full border-separate border-spacing-0 text-[13px]">
+          <thead>
+            <tr className="text-left text-muted">
+              {["Check", "Observed", "Limit", "Result"].map((heading) => <th className="border-b border-line py-2 pr-2 font-medium" key={heading} scope="col">{heading}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {gate.checks.map((check) => (
+              <tr key={check.code}>
+                <th className="border-b border-line py-[7px] pr-2 text-left font-normal" scope="row">{title(check.code)}</th>
+                <td className="border-b border-line py-[7px] pr-2">{check.observed}</td>
+                <td className="border-b border-line py-[7px] pr-2">{check.limit ?? "Policy"}</td>
+                <td className={`border-b border-line py-[7px] pr-2 ${check.passed ? "text-positive" : "text-negative"}`}>{check.passed ? "✓ Pass" : "✕ Fail"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-muted">{approval.message}</p>
+      </section>
+    </div>
+  );
+}
+
+function EvidenceTabPanel({ market, preparation }: { market: MarketCollection | null; preparation: RunPreparation | null }) {
+  if (!market && !preparation) {
+    return <p className="text-muted">No evidence yet. Starting a run collects market data, then freezes the run clock and checks readiness.</p>;
+  }
+  const cards: Array<{ label: string; status: string; tone: string; detail: string }> = [];
+  for (const check of preparation?.readiness.checks ?? []) {
+    cards.push({
+      label: title(check.name) + (check.critical ? "" : " (optional)"),
+      status: check.passed ? "✓ Ready" : check.critical ? "✕ Failed" : "! Warning",
+      tone: check.passed ? "text-positive" : check.critical ? "text-negative" : "text-warning",
+      detail: `${title(check.reason)}${check.age_seconds !== null ? ` · ${check.age_seconds}s old` : ""}${check.source_id ? ` · ${check.source_id}` : ""}`,
+    });
+  }
+  if (preparation?.crowding) {
+    const crowding = preparation.crowding;
+    cards.push({
+      label: "Crowding score",
+      status: `${crowding.score ?? "—"} · ${title(crowding.label ?? crowding.status)}`,
+      tone: crowding.status === "AVAILABLE" ? "text-warning" : "text-muted",
+      detail: `${title(crowding.direction)} · ${crowding.version}`,
+    });
+  }
+  if (market) {
+    cards.push(
+      { label: "Completed candles", status: String(market.completed_candles), tone: "text-positive", detail: market.has_forming_candle ? "Forming candle labelled separately" : "No forming candle" },
+      { label: "Funding observations", status: String(market.funding_observations), tone: "text-positive", detail: `Current ${(Number(market.funding_rate) * 100).toFixed(4)}%` },
+      { label: "Open interest", status: Number(market.open_interest).toLocaleString("en-US", { maximumFractionDigits: 2 }), tone: "text-ink", detail: market.symbol },
+    );
+  }
+  return (
+    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
+      {cards.map((card) => (
+        <div className="rounded-xl bg-panel-soft px-4 py-3" key={card.label}>
+          <div className="flex flex-wrap justify-between gap-x-2.5">
+            <span className="text-ink-soft">{card.label}</span>
+            <b className={card.tone}>{card.status}</b>
+          </div>
+          <div className="mt-1 text-[13px] text-muted">{card.detail}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AgentsTab({ artifacts }: { artifacts: Map<string, Artifact> }) {
+  if (artifacts.size === 0) return <p className="text-muted">Agent reports appear here once the pipeline completes.</p>;
+  return (
+    <div className="flex flex-col gap-2.5">
+      <AgentGroup heading="Step 1 · three analysts in parallel (open for full report)" roles={analysts} artifacts={artifacts} expandable />
+      <div className="flex flex-wrap gap-x-5 gap-y-2.5">
+        <div className="flex-[2_1_300px]"><AgentGroup heading="Step 2 · debate in parallel" roles={debaters} artifacts={artifacts} /></div>
+        <div className="flex-[3_1_460px]"><AgentGroup heading="Step 3 · decide, propose, review" roles={deciders} artifacts={artifacts} /></div>
       </div>
+    </div>
+  );
+}
 
-      <div className="mt-5 grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,.7fr)]">
-        <div className="min-w-0 space-y-5">
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-4">
-            <Metric label="Limit · TIF" value={money(intent.limit_price)} detail={`${title(intent.order_type)} · ${intent.time_in_force}`} />
-            <Metric label="Stop loss" value={money(intent.stop_loss)} tone="negative" detail={`${risk.toFixed(2)} points risk`} />
-            <Metric label="Take profit" value={money(intent.take_profit)} tone="positive" detail={`${reward.toFixed(2)} points upside`} />
-            <Metric label="Reward / risk" value={risk > 0 ? `${(reward / risk).toFixed(2)}R` : "—"} detail={intent.reduce_only ? "Reduce-only" : "Opening order"} />
-          </div>
-
-          <div className="grid gap-5 md:grid-cols-2">
-            <div>
-              <h3 className="mb-2 text-[10px] font-bold tracking-[0.1em] text-muted uppercase">Thesis</h3>
-              <p className="text-xs leading-5 text-ink-soft">{intent.thesis}</p>
+function AgentGroup({ heading, roles, artifacts, expandable = false }: { heading: string; roles: string[]; artifacts: Map<string, Artifact>; expandable?: boolean }) {
+  return (
+    <div>
+      <div className="mb-1 text-[12.5px] text-muted">{heading}</div>
+      <div className="flex flex-wrap items-start gap-2">
+        {roles.map((role) => {
+          const artifact = artifacts.get(role);
+          const head = artifact ? `✓ ${title(role)}${headline(artifact)}` : `○ ${title(role)}`;
+          const meta = artifact ? `${artifact.latency_ms / 1000}s · ${artifact.model} · ${money(artifact.cost_usd, 4)}` : "Waiting";
+          const summary = summarise(artifact);
+          if (expandable && artifact) {
+            const evidence = evidenceIds(artifact);
+            return (
+              <details className="min-w-[150px] flex-1 rounded-[10px] bg-panel-soft px-3 py-2" key={role}>
+                <summary className="font-bold">{head}</summary>
+                <p className="mt-1.5 mb-1 text-ink-soft">{summary}</p>
+                <div className="text-xs text-muted">{evidence.length > 0 && `${evidence.join(", ")} · `}{meta}</div>
+              </details>
+            );
+          }
+          return (
+            <div className="min-w-[150px] flex-1 rounded-[10px] bg-panel-soft px-3 py-2" key={role}>
+              <b>{head}</b>
+              <div className="text-xs text-muted">{summary ? `${truncate(summary, 70)} · ` : ""}{meta}</div>
             </div>
-            <div>
-              <h3 className="mb-2 text-[10px] font-bold tracking-[0.1em] text-muted uppercase">Invalidation</h3>
-              <p className="text-xs leading-5 text-ink-soft">{intent.invalidation_condition}</p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Badge tone="info">{pipeline.decision.confidence}% confidence</Badge>
-            <Badge>{pipeline.decision.evidence_ids.length} cited inputs</Badge>
-            <Badge tone={pipeline.portfolio_review?.action === "REJECT" ? "negative" : "positive"}>
-              PM {pipeline.portfolio_review?.action ?? "pending"}
-            </Badge>
-          </div>
-          {pipeline.portfolio_review?.rationale && <p className="text-xs leading-5 text-muted">Portfolio Manager: {pipeline.portfolio_review.rationale}</p>}
-        </div>
-
-        <div className="rounded-xl border border-line bg-canvas/60 p-4">
-          <label className="flex justify-between gap-3 text-[11px] font-bold text-ink" htmlFor="approved-notional">
-            Approved notional
-            <span className="font-normal text-muted">max {money(intent.notional)}</span>
-          </label>
-          <div className="mt-2 flex items-center rounded-lg border border-line-strong bg-panel-soft focus-within:border-positive">
-            <span className="pl-3 text-sm text-muted">$</span>
-            <input
-              id="approved-notional"
-              className="min-w-0 flex-1 bg-transparent px-2 py-3 text-sm font-bold text-ink tabular-nums outline-none"
-              type="number"
-              min="1"
-              max={intent.notional}
-              value={size}
-              onChange={(event) => onSizeChange(event.target.value)}
-              disabled={Boolean(approval) || busy}
-            />
-          </div>
-          <p className="mt-2 text-[10px] leading-4 text-muted">You may only reduce size. A reduction creates an immutable intent revision before the gate runs.</p>
-
-          {!approval ? (
-            <div className="mt-4 grid grid-cols-[.8fr_1.2fr] gap-2">
-              <Button variant="danger" onClick={() => onDecide("REJECT")} disabled={busy}>Reject</Button>
-              <Button variant="primary" onClick={() => setConfirmApproval(true)} disabled={busy}>Approve & gate</Button>
-            </div>
-          ) : (
-            <div className={`mt-4 rounded-lg border p-3 ${approval.status === "FILLED" ? "border-positive/40 bg-positive/10" : "border-negative/40 bg-negative/10"}`}>
-              <strong className="block text-xs text-ink">{title(approval.status)}</strong>
-              <span className="mt-1 block text-[10px] leading-4 text-muted">{approval.message}</span>
-            </div>
-          )}
-        </div>
+          );
+        })}
       </div>
+    </div>
+  );
+}
 
-      {approval?.gate && (
-        <div className="mt-6 border-t border-line pt-5">
-          <div className="mb-3 flex items-center justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-semibold">Deterministic risk gate</h3>
-              <p className="mt-1 text-[10px] text-muted">{approval.gate.limits_version}</p>
-            </div>
-            <Badge tone={approval.gate.passed ? "positive" : "negative"}>{approval.gate.passed ? "✓ All checks passed" : "× Blocked"}</Badge>
-          </div>
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="w-full border-collapse text-left text-[10px]">
-              <thead className="bg-canvas/60 text-muted uppercase">
-                <tr><th className="px-3 py-2">Result</th><th className="px-3 py-2">Check</th><th className="px-3 py-2">Observed</th><th className="px-3 py-2">Limit / policy</th></tr>
-              </thead>
-              <tbody>
-                {approval.gate.checks.map((check) => (
-                  <tr className="border-t border-line" key={check.code}>
-                    <td className={`px-3 py-2 font-bold ${check.passed ? "text-positive" : "text-negative"}`}>{check.passed ? "✓ Pass" : "× Fail"}</td>
-                    <td className="px-3 py-2 font-semibold text-ink">{title(check.code)}</td>
-                    <td className="px-3 py-2 text-muted tabular-nums">{check.observed}</td>
-                    <td className="px-3 py-2 text-muted tabular-nums">{check.limit ?? "Policy"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </Surface>
-    <ConfirmDialog
-      open={confirmApproval}
-      eyebrow="Execution confirmation"
-      title={`Submit ${intent.side} ${money(size)} ${intent.symbol} to PAPER?`}
-      description="The deterministic risk gate runs again first. Approval does not guarantee a fill, and the resulting revision is immutable."
-      details={<div className="grid grid-cols-2 gap-3"><span><small className="block text-[9px] text-muted">Limit</small>{money(intent.limit_price)}</span><span><small className="block text-[9px] text-muted">Protection</small>{money(intent.stop_loss)} stop</span></div>}
-      confirmLabel={`Confirm ${intent.side}`}
-      busy={busy}
-      onClose={() => setConfirmApproval(false)}
-      onConfirm={() => { setConfirmApproval(false); onDecide("APPROVE"); }}
-    />
+function DebateTab({ artifacts, pipeline }: { artifacts: Map<string, Artifact>; pipeline: Pipeline | null }) {
+  const bull = artifacts.get("BULL_RESEARCHER");
+  const bear = artifacts.get("BEAR_RESEARCHER");
+  if (!bull && !bear) return <p className="text-muted">The Bull and Bear cases appear here after the debate step.</p>;
+  return (
+    <>
+      <div className="flex flex-wrap items-start gap-2">
+        <Case artifact={bull} side="BULL" />
+        <Case artifact={bear} side="BEAR" />
+      </div>
+      {pipeline && <p className="mt-2.5"><b>Judge:</b> {pipeline.decision.summary}</p>}
     </>
   );
 }
 
-function artifactSummary(artifact?: Artifact) {
-  if (!artifact) return null;
-  const output = artifact.output;
-  for (const key of ["summary", "thesis", "rationale", "invalidation_condition"]) {
-    const value = output[key];
+function Case({ artifact, side }: { artifact?: Artifact; side: "BULL" | "BEAR" }) {
+  const bull = side === "BULL";
+  const output = artifact?.output ?? {};
+  return (
+    <article className={`min-w-[240px] flex-1 rounded-xl border px-3 py-2.5 ${bull ? "border-[#2f5a47]" : "border-[#5a3a38]"}`}>
+      <div className={`font-bold ${bull ? "text-positive" : "text-negative"}`}>
+        {bull ? "↗ Bull" : "↘ Bear"} · {typeof output.strength === "number" ? output.strength : "—"}
+      </div>
+      <p className="my-1">{typeof output.thesis === "string" ? output.thesis : "Waiting"}</p>
+      {typeof output.rebuttal === "string" && <div className="text-ink-soft"><b>Rebuttal:</b> {output.rebuttal}</div>}
+    </article>
+  );
+}
+
+function headline(artifact: Artifact) {
+  const { stance, strength } = artifact.output;
+  if (typeof stance === "number") return ` · ${stance > 20 ? "Bullish" : stance < -20 ? "Bearish" : "Neutral"} ${Math.abs(stance)}`;
+  if (typeof strength === "number") return ` · ${strength}`;
+  return "";
+}
+
+function summarise(artifact?: Artifact) {
+  if (!artifact) return "";
+  for (const key of ["summary", "thesis", "rationale"]) {
+    const value = artifact.output[key];
     if (typeof value === "string") return value;
   }
-  return null;
+  return "";
 }
 
-function outcomeTone(outcome?: string | null): "positive" | "negative" | "warning" | undefined {
-  if (outcome === "LONG") return "positive";
-  if (outcome === "SHORT") return "negative";
-  if (outcome === "NO_TRADE" || outcome === "NO_DECISION") return "warning";
-  return undefined;
+function evidenceIds(artifact: Artifact) {
+  const ids = artifact.output.evidence_ids;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }
 
-function outcomeBadge(outcome: string): "positive" | "negative" | "warning" | "neutral" {
-  if (outcome === "LONG") return "positive";
-  if (outcome === "SHORT") return "negative";
-  if (outcome === "NO_TRADE" || outcome === "NO_DECISION") return "warning";
-  return "neutral";
+function truncate(value: string, length: number) {
+  return value.length > length ? `${value.slice(0, length - 1)}…` : value;
+}
+
+function outcomeLabel(outcome: string) {
+  return outcome === "LONG" ? "↗ LONG" : outcome === "SHORT" ? "↘ SHORT" : outcome === "NO_DECISION" ? "⊘ NO_DECISION" : outcome === "NO_TRADE" ? "— NO_TRADE" : title(outcome);
+}
+
+function outcomeIcon(outcome: string | null) {
+  return outcome === "LONG" ? "↗" : outcome === "SHORT" ? "↘" : outcome === "NO_DECISION" ? "⊘" : outcome === "NO_TRADE" ? "—" : "·";
+}
+
+function outcomeIconTone(outcome: string | null) {
+  if (outcome === "LONG") return "bg-[#17352a] text-positive";
+  if (outcome === "SHORT") return "bg-[#3b1d22] text-negative";
+  if (outcome === "NO_TRADE" || outcome === "NO_DECISION") return "bg-[#3b2b18] text-warning";
+  return "bg-panel-soft text-muted";
 }
