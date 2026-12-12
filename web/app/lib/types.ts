@@ -18,6 +18,14 @@ export type Run = {
   created_at: string;
 };
 
+export type RunEvent = {
+  id: number;
+  run_id: string;
+  event_type: string;
+  payload: Json;
+  created_at: string;
+};
+
 export type Intent = {
   intent_id: string;
   revision: number;

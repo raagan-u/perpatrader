@@ -3,8 +3,6 @@
 import { FormEvent, useCallback, useState } from "react";
 
 import { AppShell } from "./components/app-shell";
-import { EmptyState } from "./components/ui";
-import { shortTime } from "./lib/format";
 import type {
   Approval,
   Desk,
@@ -13,6 +11,7 @@ import type {
 } from "./lib/types";
 import type { Pipeline } from "./lib/types";
 import { DeskScreen } from "./screens/desk-screen";
+import { HistoryScreen } from "./screens/history-screen";
 import { RunScreen } from "./screens/run-screen";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -23,6 +22,7 @@ export function TradingDesk() {
   const [tab, setTab] = useState<Tab>("run");
   const [runs, setRuns] = useState<Run[]>([]);
   const [activeRun, setActiveRun] = useState<Run | null>(null);
+  const [historyRun, setHistoryRun] = useState<Run | null>(null);
   const [selectedSymbol, setSelectedSymbol] = useState("BTC");
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [approval, setApproval] = useState<Approval | null>(null);
@@ -108,8 +108,6 @@ export function TradingDesk() {
     {error && <div className="error-banner"><strong>Run stopped safely</strong><span>{error}</span></div>}
     {tab === "run" && <RunScreen activeRun={activeRun} pipeline={pipeline} approval={approval} phase={phase} busy={busy} selectedSymbol={selectedSymbol} size={size} onSymbolChange={setSelectedSymbol} onSizeChange={setSize} onStart={startRun} onDecide={decide} />}
     {tab === "desk" && <DeskScreen desk={desk} reconciliation={null} busyAction={busy ? "refresh" : null} onRefresh={refresh} />}
-    {tab === "history" && <HistoryView runs={runs} onOpen={(run) => { setActiveRun(run); setTab("run"); }} />}
+    {tab === "history" && <HistoryScreen runs={runs} selectedRun={historyRun} events={[]} loadingEvents={false} onSelect={setHistoryRun} onOpenRun={(run) => { setActiveRun(run); setTab("run"); }} />}
   </AppShell>;
 }
-
-function HistoryView({ runs, onOpen }: { runs: Run[]; onOpen: (run: Run) => void }) { return <><div className="page-head"><div><p className="kicker">AUDIT HISTORY</p><h1>Runs & decisions</h1><p className="muted">Every run remains findable, including safe stops and rejected proposals.</p></div></div><section className="panel"><div className="history-list">{runs.length === 0 ? <EmptyState title="No runs yet" body="Start a BTC run to create the first audit trail." /> : runs.map((run) => <button className="history-row" key={run.id} onClick={() => onOpen(run)}><span>{shortTime(run.created_at)}</span><strong>{run.symbol}</strong><span className={`side ${(run.analysis_outcome ?? "").toLowerCase()}`}>{run.analysis_outcome ?? "PENDING"}</span><span>{run.status}</span><span>↗</span></button>)}</div></section></>; }
