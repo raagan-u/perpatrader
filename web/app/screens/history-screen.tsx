@@ -1,10 +1,18 @@
 import { useMemo, useState } from "react";
 
-import { Badge, Button, EmptyState, Metric, ScreenHeader, Surface } from "../components/ui";
-import { shortId, shortTime, title } from "../lib/format";
+import { EmptyState } from "../components/ui";
+import { money, shortId, shortTime, title } from "../lib/format";
 import type { Run, RunEvent } from "../lib/types";
 
-const outcomes = ["ALL", "LONG", "SHORT", "NO_TRADE", "NO_DECISION"] as const;
+const outcomes = ["ANY", "LONG", "SHORT", "NO_TRADE", "NO_DECISION"] as const;
+const dateRanges = [
+  { id: "7d", label: "Last 7 days", days: 7 },
+  { id: "today", label: "Today", days: 1 },
+  { id: "30d", label: "Last 30 days", days: 30 },
+  { id: "all", label: "All time", days: Infinity },
+] as const;
+
+const field = "min-h-9 rounded-[10px] border border-line-strong bg-panel-soft px-2.5 text-ink outline-none focus:border-accent";
 
 export function HistoryScreen({
   runs,
@@ -21,170 +29,222 @@ export function HistoryScreen({
   onSelect: (run: Run) => void;
   onOpenRun: (run: Run) => void;
 }) {
-  const [query, setQuery] = useState("");
+  const [range, setRange] = useState<(typeof dateRanges)[number]["id"]>("7d");
   const [symbol, setSymbol] = useState("ALL");
-  const [outcome, setOutcome] = useState<(typeof outcomes)[number]>("ALL");
+  const [network, setNetwork] = useState("ANY");
+  const [outcome, setOutcome] = useState<(typeof outcomes)[number]>("ANY");
+  const [proposal, setProposal] = useState("ANY");
+  const [status, setStatus] = useState("ANY");
+  const [query, setQuery] = useState("");
+  const [now] = useState(() => Date.now());
+
+  const proposals = useMemo(() => unique(runs.map((run) => run.proposal_disposition)), [runs]);
+  const statuses = useMemo(() => unique(runs.map((run) => run.status)), [runs]);
+  const networks = useMemo(() => unique(runs.map((run) => run.execution_network)), [runs]);
 
   const filtered = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return runs.filter((run) => {
-      const matchesQuery =
-        !normalizedQuery ||
-        run.id.toLowerCase().includes(normalizedQuery) ||
-        run.status.toLowerCase().includes(normalizedQuery) ||
-        run.proposal_disposition.toLowerCase().includes(normalizedQuery);
-      const matchesSymbol = symbol === "ALL" || run.symbol === symbol;
-      const matchesOutcome = outcome === "ALL" || run.analysis_outcome === outcome;
-      return matchesQuery && matchesSymbol && matchesOutcome;
-    });
-  }, [outcome, query, runs, symbol]);
+    const days = dateRanges.find((candidate) => candidate.id === range)?.days ?? Infinity;
+    const cutoff = days === 1 ? new Date(now).setHours(0, 0, 0, 0) : now - days * 86_400_000;
+    const needle = query.trim().toLowerCase();
+    return runs.filter(
+      (run) =>
+        new Date(run.created_at).getTime() >= cutoff &&
+        (symbol === "ALL" || run.symbol === symbol) &&
+        (network === "ANY" || run.execution_network === network) &&
+        (outcome === "ANY" || run.analysis_outcome === outcome) &&
+        (proposal === "ANY" || run.proposal_disposition === proposal) &&
+        (status === "ANY" || run.status === status) &&
+        (!needle || run.id.toLowerCase().includes(needle)),
+    );
+  }, [network, now, outcome, proposal, query, range, runs, status, symbol]);
 
   return (
-    <div className="space-y-4">
-      <ScreenHeader
-        eyebrow="Audit history"
-        title="Runs and decisions"
-        description="Find directional calls, safe abstentions, failed readiness and execution outcomes without collapsing them into one status."
-      />
+    <main className="flex flex-col gap-2.5">
+      <h1 className="m-0 text-[22px] font-bold">History</h1>
 
-      <Surface className="p-4">
-        <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_auto_auto]">
-          <label className="block">
-            <span className="mb-1.5 block text-[9px] font-bold tracking-[0.1em] text-muted uppercase">Run, order or status</span>
-            <input
-              className="w-full rounded-lg border border-line-strong bg-canvas px-3 py-2.5 text-xs text-ink outline-none placeholder:text-muted focus:border-positive"
-              placeholder="Search run ID or status"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          <FilterSelect label="Symbol" value={symbol} onChange={setSymbol} options={["ALL", "BTC", "ETH", "SOL"]} />
-          <FilterSelect label="Outcome" value={outcome} onChange={(value) => setOutcome(value as (typeof outcomes)[number])} options={[...outcomes]} />
+      <section aria-label="Filters" className="flex flex-wrap items-end gap-x-3 gap-y-2 rounded-2xl bg-panel px-4 py-3">
+        <Filter label="Date" id="d" value={range} onChange={(value) => setRange(value as typeof range)} options={dateRanges.map((item) => [item.id, item.label])} />
+        <Filter label="Symbol" id="s" value={symbol} onChange={setSymbol} options={[["ALL", "All symbols"], ["BTC", "BTC"], ["ETH", "ETH"], ["SOL", "SOL"]]} />
+        <Filter label="Network" id="n" value={network} onChange={setNetwork} options={[["ANY", "Any"], ...networks.map((value): [string, string] => [value, title(value)])]} />
+        <Filter label="Analysis outcome" id="a" value={outcome} onChange={(value) => setOutcome(value as typeof outcome)} options={outcomes.map((value) => [value, value === "ANY" ? "Any" : value])} />
+        <Filter label="Proposal" id="p" value={proposal} onChange={setProposal} options={[["ANY", "Any"], ...proposals.map((value): [string, string] => [value, title(value)])]} />
+        <Filter label="Run status" id="x" value={status} onChange={setStatus} options={[["ANY", "Any"], ...statuses.map((value): [string, string] => [value, title(value)])]} />
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-muted" htmlFor="q">Run ID</label>
+          <input id="q" className={`${field} w-44`} type="search" placeholder="Paste a run ID" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
-      </Surface>
+      </section>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,.75fr)]">
-        <Surface title={<h2 className="text-sm font-semibold">Run ledger · {filtered.length}</h2>} meta={`${runs.length} total records`}>
-          {filtered.length === 0 ? (
-            <EmptyState title="No runs match these filters" body="Clear a filter or start a new analysis run." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] border-collapse text-left text-[10px]">
-                <thead className="bg-canvas/50 text-[9px] tracking-[0.08em] text-muted uppercase">
-                  <tr><th className="px-4 py-3">Time / run</th><th className="px-4 py-3">Symbol</th><th className="px-4 py-3">Analysis</th><th className="px-4 py-3">Proposal</th><th className="px-4 py-3">Run status</th><th className="px-4 py-3">Network</th><th className="px-4 py-3" /></tr>
-                </thead>
-                <tbody>
-                  {filtered.map((run) => {
-                    const selected = selectedRun?.id === run.id;
-                    return (
-                      <tr className={`cursor-pointer border-t border-line transition ${selected ? "bg-positive/5" : "hover:bg-panel-soft/40"}`} key={run.id} onClick={() => onSelect(run)}>
-                        <td className="px-4 py-3"><span className="block text-ink">{shortTime(run.created_at)}</span><span className="mt-1 block font-mono text-[9px] text-muted">{shortId(run.id)}</span></td>
-                        <td className="px-4 py-3 text-sm font-bold text-ink">{run.symbol}</td>
-                        <td className="px-4 py-3"><OutcomeBadge outcome={run.analysis_outcome} /></td>
-                        <td className="px-4 py-3 text-muted">{title(run.proposal_disposition)}</td>
-                        <td className="px-4 py-3 text-ink">{title(run.status)}</td>
-                        <td className="px-4 py-3"><Badge tone={run.execution_network === "MAINNET" ? "negative" : "neutral"}>{run.execution_network}</Badge></td>
-                        <td className="px-4 py-3 text-right text-muted">{selected ? "●" : "→"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Surface>
+      <section aria-label="Runs" className="overflow-x-auto rounded-2xl bg-panel px-4 py-3">
+        {runs.length === 0 ? (
+          <EmptyState title="No runs yet" body="Start an analysis from the Run screen. Every run, including abstentions and failures, is recorded here." />
+        ) : filtered.length === 0 ? (
+          <EmptyState title="No runs match these filters" body={`Nothing in ${dateRanges.find((item) => item.id === range)?.label.toLowerCase()} matches. Runs may have ended in NO_TRADE or been rejected.`} action={<button className="border-0 bg-transparent font-semibold text-accent hover:underline" onClick={() => setRange("all")}>Show all time</button>} />
+        ) : (
+          <table className="w-full min-w-[860px] border-separate border-spacing-0 text-[13px]">
+            <thead>
+              <tr>
+                {["Time (UTC), run", "Symbol", "Outcome", "Proposal", "Run status", "Network", "Created by"].map((heading) => (
+                  <th className="border-b border-line py-2 pr-2 text-left font-medium text-muted" key={heading} scope="col">{heading}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((run) => {
+                const selected = selectedRun?.id === run.id;
+                return (
+                  <tr key={run.id} className={`group cursor-pointer ${selected ? "bg-accent/10" : "hover:bg-panel-soft/60"}`} onClick={() => onSelect(run)} aria-selected={selected}>
+                    <th className="border-b border-line py-2 pr-2 text-left font-bold group-last:border-b-0" scope="row">
+                      {shortTime(run.created_at)}
+                      <div className="font-normal text-muted">#{shortId(run.id)}</div>
+                    </th>
+                    <Cell>{run.symbol}</Cell>
+                    <Cell><span className={outcomeColor(run.analysis_outcome)}>{outcomeLabel(run.analysis_outcome)}</span></Cell>
+                    <Cell>{title(run.proposal_disposition)}</Cell>
+                    <Cell>{title(run.status)}</Cell>
+                    <Cell>{title(run.execution_network)}</Cell>
+                    <Cell>{run.created_by}</Cell>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
 
-        <RunAuditPanel run={selectedRun} events={events} loading={loadingEvents} onOpen={onOpenRun} />
-      </div>
+      {selectedRun && (
+        <div className="grid items-start gap-2.5 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,1fr)]">
+          <Reconstruction run={selectedRun} events={events} loading={loadingEvents} onOpen={onOpenRun} />
+          <RunMetrics events={events} />
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Cell({ children }: { children: React.ReactNode }) {
+  return <td className="border-b border-line py-2 pr-2 align-top group-last:border-b-0">{children}</td>;
+}
+
+function Filter({ label, id, value, options, onChange }: { label: string; id: string; value: string; options: Array<readonly [string, string]> | string[][]; onChange: (value: string) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-xs text-muted" htmlFor={id}>{label}</label>
+      <select id={id} className={field} value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
+      </select>
     </div>
   );
 }
 
-function RunAuditPanel({
-  run,
-  events,
-  loading,
-  onOpen,
-}: {
-  run: Run | null;
-  events: RunEvent[];
-  loading: boolean;
-  onOpen: (run: Run) => void;
-}) {
-  if (!run) {
-    return <Surface><EmptyState title="Select a run" body="Choose a row to inspect its point-in-time identity and durable audit events." /></Surface>;
-  }
-
+function Reconstruction({ run, events, loading, onOpen }: { run: Run; events: RunEvent[]; loading: boolean; onOpen: (run: Run) => void }) {
+  const outcome = run.analysis_outcome;
+  const verb = outcome === "LONG" || outcome === "SHORT" ? "proposed a trade" : outcome === "NO_TRADE" ? "found no trade" : outcome === "NO_DECISION" ? "made no decision" : "is in progress";
   return (
-    <Surface className="self-start">
-      <div className="border-b border-line p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[9px] font-bold tracking-[0.1em] text-positive uppercase">Selected run</p>
-            <div className="mt-1 flex items-center gap-2"><h2 className="text-lg font-semibold">{run.symbol}</h2><OutcomeBadge outcome={run.analysis_outcome} /></div>
+    <section aria-label={`Run ${shortId(run.id)} reconstruction`} className="rounded-2xl bg-panel px-5 py-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="m-0 text-[17px] font-bold">Why run #{shortId(run.id)} {verb}</h2>
+          <div className="mt-0.5 text-muted">
+            {run.symbol} · {outcomeLabel(outcome)} · {title(run.proposal_disposition)} · {title(run.status)} · {run.execution_network}
           </div>
-          <Button variant="secondary" onClick={() => onOpen(run)}>Open run</Button>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line">
-          <Metric label="Created" value={shortTime(run.created_at)} />
-          <Metric label="As of" value={shortTime(run.as_of)} />
-          <Metric label="Analysis source" value={title(run.analysis_network)} />
-          <Metric label="Execution" value={title(run.execution_network)} />
-        </div>
-        {run.no_decision_reason && <p className="mt-4 rounded-lg border border-warning/30 bg-warning/10 p-3 text-[10px] leading-4 text-warning">{title(run.no_decision_reason)}</p>}
+        <button className="min-h-9 rounded-full border-[1.5px] border-accent bg-transparent px-4 font-bold text-accent hover:bg-accent/10" onClick={() => onOpen(run)}>Open on Run screen</button>
       </div>
-
-      <div className="p-5">
-        <div className="mb-4 flex items-center justify-between"><h3 className="text-xs font-semibold">Audit trail</h3><span className="text-[9px] text-muted">{events.length} events</span></div>
-        {loading ? (
-          <p className="text-xs text-muted">Loading durable events…</p>
-        ) : events.length === 0 ? (
-          <p className="text-xs leading-5 text-muted">Select this run to load its persisted preparation, pipeline and execution events.</p>
-        ) : (
-          <ol className="space-y-0">
-            {events.map((event) => (
-              <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-3" key={event.id}>
-                <div className="flex flex-col items-center"><span className="mt-1 size-2 rounded-full bg-positive" /><span className="min-h-8 w-px flex-1 bg-line last:hidden" /></div>
-                <div className="pb-4"><strong className="block text-[10px] text-ink">{title(event.event_type)}</strong><span className="mt-1 block text-[9px] text-muted">{shortTime(event.created_at)}</span><EventSummary event={event} /></div>
-              </li>
-            ))}
-          </ol>
-        )}
+      {run.no_decision_reason && <p className="mt-3 text-warning">{title(run.no_decision_reason)}. No intent was created and this run is not counted as a win or a loss.</p>}
+      {loading ? (
+        <p className="mt-4 text-muted" role="status">Loading durable events…</p>
+      ) : events.length === 0 ? (
+        <p className="mt-4 text-muted">No persisted events for this run yet.</p>
+      ) : (
+        <ol className="m-0 mt-4 flex list-none flex-col p-0">
+          {events.map((event) => (
+            <li className="grid grid-cols-[72px_minmax(120px,190px)_1fr] gap-x-3 border-b border-line py-2 last:border-b-0" key={event.id}>
+              <span className="text-muted">{timeOnly(event.created_at)}</span>
+              <b>{title(event.event_type)}</b>
+              <span className="text-ink-soft">{eventSummary(event)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2 text-muted">
+        <span className="rounded-full bg-[#2c2e35] px-3 py-1">Audit trail ({events.length})</span>
+        <span className="rounded-full bg-[#2c2e35] px-3 py-1">Agent reports ({agentArtifacts(events).length})</span>
       </div>
-    </Surface>
+    </section>
   );
 }
 
-function EventSummary({ event }: { event: RunEvent }) {
-  const status = event.payload.status;
-  const reason = event.payload.reason ?? event.payload.no_decision_reason;
-  if (typeof reason === "string") return <p className="mt-1 text-[10px] leading-4 text-negative">{title(reason)}</p>;
-  if (typeof status === "string") return <p className="mt-1 text-[10px] leading-4 text-muted">Status: {title(status)}</p>;
-  return null;
-}
-
-function OutcomeBadge({ outcome }: { outcome: string | null }) {
-  const tone = outcome === "LONG" ? "positive" : outcome === "SHORT" ? "negative" : outcome === "NO_TRADE" || outcome === "NO_DECISION" ? "warning" : "neutral";
-  return <Badge tone={tone}>{outcome ? title(outcome) : "Pending"}</Badge>;
-}
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (value: string) => void;
-}) {
+function RunMetrics({ events }: { events: RunEvent[] }) {
+  const agents = agentArtifacts(events);
+  const cost = agents.reduce((sum, agent) => sum + Number(agent.cost_usd ?? 0), 0);
+  const latencies = agents.map((agent) => Number(agent.latency_ms ?? 0));
+  const total = latencies.reduce((sum, value) => sum + value, 0);
+  const slowest = Math.max(0, ...latencies);
   return (
-    <label className="block">
-      <span className="mb-1.5 block text-[9px] font-bold tracking-[0.1em] text-muted uppercase">{label}</span>
-      <select className="min-w-36 rounded-lg border border-line-strong bg-canvas px-3 py-2.5 text-xs text-ink outline-none focus:border-positive" value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map((option) => <option key={option} value={option}>{title(option)}</option>)}
-      </select>
-    </label>
+    <div className="flex flex-col gap-2.5">
+      <section aria-label="Cost" className="rounded-2xl bg-panel px-5 py-4">
+        <h2 className="m-0 mb-1 text-[15px] font-bold">Model cost, this run</h2>
+        <div className="text-[28px] font-bold">{agents.length ? money(cost, 4) : "—"}</div>
+        <div className="text-muted">{agents.length ? `${agents.length} agent calls${agents[0]?.model ? ` · ${String(agents[0].model)}` : ""}` : "Appears after the pipeline completes"}</div>
+      </section>
+      <section aria-label="Latency" className="rounded-2xl bg-panel px-5 py-4">
+        <h2 className="m-0 mb-2 text-[15px] font-bold">Pipeline latency</h2>
+        {agents.length === 0 ? (
+          <p className="m-0 text-muted">No agent timings recorded.</p>
+        ) : (
+          <>
+            <div className="flex flex-col gap-1" role="img" aria-label="Per-agent latency">
+              {agents.map((agent, index) => (
+                <div className="flex items-center gap-2 text-xs" key={`${String(agent.role)}-${index}`}>
+                  <span className="w-36 truncate text-muted">{title(String(agent.role ?? "agent"))}</span>
+                  <span className="h-2 rounded-full bg-accent" style={{ width: `${Math.max(4, (Number(agent.latency_ms ?? 0) / (slowest || 1)) * 100)}%`, maxWidth: "50%" }} />
+                  <span>{(Number(agent.latency_ms ?? 0) / 1000).toFixed(1)}s</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 text-muted">Total agent time <b className="text-ink">{(total / 1000).toFixed(1)}s</b> · slowest <b className="text-ink">{(slowest / 1000).toFixed(1)}s</b></div>
+          </>
+        )}
+      </section>
+    </div>
   );
+}
+
+function agentArtifacts(events: RunEvent[]): Array<Record<string, unknown>> {
+  const completed = [...events].reverse().find((event) => event.event_type === "PIPELINE_COMPLETED");
+  const agents = completed?.payload.agents;
+  return Array.isArray(agents) ? (agents.filter((agent) => typeof agent === "object" && agent !== null) as Array<Record<string, unknown>>) : [];
+}
+
+function eventSummary(event: RunEvent): string {
+  const payload = event.payload;
+  const decision = payload.decision as { outcome?: string; confidence?: number; summary?: string } | undefined;
+  if (decision && typeof decision === "object") {
+    return `${decision.outcome ?? "Decision"}${decision.confidence !== undefined ? `, confidence ${decision.confidence}` : ""}${decision.summary ? `. ${decision.summary}` : ""}`;
+  }
+  const intent = payload.intent as { side?: string; notional?: string; symbol?: string; stop_loss?: string; take_profit?: string } | undefined;
+  if (intent && typeof intent === "object" && intent.side) {
+    return `${intent.side} ${money(intent.notional ?? 0)} ${intent.symbol ?? ""}${intent.stop_loss ? `, stop ${intent.stop_loss}` : ""}${intent.take_profit ? `, target ${intent.take_profit}` : ""}`;
+  }
+  const reason = payload.reason ?? payload.no_decision_reason;
+  if (typeof reason === "string") return title(reason);
+  if (typeof payload.status === "string") return `Status ${title(payload.status)}`;
+  return "Recorded";
+}
+
+function timeOnly(value: string) {
+  return new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(value));
+}
+
+function unique(values: string[]) {
+  return [...new Set(values)].sort();
+}
+
+function outcomeLabel(outcome: string | null) {
+  return outcome === "LONG" ? "↗ LONG" : outcome === "SHORT" ? "↘ SHORT" : outcome === "NO_DECISION" ? "⊘ NO_DECISION" : outcome === "NO_TRADE" ? "— NO_TRADE" : "Pending";
+}
+
+function outcomeColor(outcome: string | null) {
+  return outcome === "LONG" ? "text-positive" : outcome === "SHORT" ? "text-negative" : outcome === "NO_TRADE" || outcome === "NO_DECISION" ? "text-warning" : "text-muted";
 }
