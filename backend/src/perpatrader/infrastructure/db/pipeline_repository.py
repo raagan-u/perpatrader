@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from perpatrader.application.account_capacity import SizingAccountCapacitySource
 from perpatrader.application.pipeline import PipelineInputs, PipelineSnapshot
 from perpatrader.domain.agents import (
     AgentArtifact,
@@ -25,15 +26,19 @@ from perpatrader.infrastructure.db.models import (
     DecisionRecord,
     EvidenceItem,
     OrderIntentRecord,
-    PaperAccountRecord,
     RunEvent,
     RunFeatureRecord,
 )
 
 
 class SqlAlchemyPipelineStore:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        account_capacity: SizingAccountCapacitySource,
+    ) -> None:
         self.session = session
+        self.account_capacity = account_capacity
 
     async def load_inputs(self, run_id: UUID, actor_id: str) -> PipelineInputs:
         evidence = (
@@ -56,7 +61,7 @@ class SqlAlchemyPipelineStore:
         crowding = next((row.value for row in feature_rows if row.name == "crowding_score"), {})
         volatility = next((row.value for row in feature_rows if row.name == "atr_volatility"), {})
         atr_value = volatility.get("atr") if isinstance(volatility, dict) else None
-        account = await self.session.get(PaperAccountRecord, actor_id)
+        account = await self.account_capacity.load(actor_id)
         score = crowding.get("score") if isinstance(crowding, dict) else None
         if isinstance(score, (int, float)) and abs(score) >= 60:
             direction = AnalysisOutcome.SHORT if score > 0 else AnalysisOutcome.LONG
@@ -68,7 +73,8 @@ class SqlAlchemyPipelineStore:
             features={row.name: row.value for row in feature_rows},
             mark_price=mark,
             hourly_funding_rate=Decimal(str(context.payload["funding_rate"])),
-            equity=account.equity if account is not None else Decimal("100000"),
+            equity=account.equity,
+            available_margin=account.available_margin,
             atr=Decimal(str(atr_value)) if atr_value is not None else None,
             direction=direction,
         )

@@ -40,7 +40,8 @@ class FakeRuns:
 
 
 class CapturingStore:
-    def __init__(self) -> None:
+    def __init__(self, *, available_margin: Decimal = Decimal("100000")) -> None:
+        self.available_margin = available_margin
         self.failure: (
             tuple[PipelineDecision | None, NoDecisionReason | None, AgentRole, str] | None
         ) = None
@@ -55,6 +56,7 @@ class CapturingStore:
             mark_price=Decimal("100000"),
             hourly_funding_rate=Decimal("0.00001"),
             equity=Decimal("100000"),
+            available_margin=self.available_margin,
             atr=Decimal("200"),
             direction=AnalysisOutcome.LONG,
         )
@@ -165,6 +167,23 @@ async def test_directional_pipeline_sizes_in_code_and_runs_opposing_risk_reviews
         AgentRole.RISK_SKEPTIC,
         AgentRole.PORTFOLIO_MANAGER,
     ]
+
+
+@pytest.mark.asyncio
+async def test_directional_pipeline_caps_notional_to_available_margin_capacity() -> None:
+    run = _run()
+    store = CapturingStore(available_margin=Decimal("100"))
+    service = AgentPipelineService(FakeRuns(run), store, DemoStructuredProvider())
+
+    result = await service.execute(run.id, actor_id="trader")
+
+    assert result is not None
+    assert result.sizing is not None
+    assert result.sizing.equity == Decimal("100000")
+    assert result.sizing.leverage == 2
+    assert result.sizing.notional == Decimal("200.00")
+    assert result.intent is not None
+    assert result.intent.notional == Decimal("200.00")
 
 
 @pytest.mark.asyncio

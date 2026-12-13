@@ -10,6 +10,10 @@ from perpatrader.application.pipeline import AgentPipelineService, PipelineBudge
 from perpatrader.application.preparation import PrepareRunService
 from perpatrader.application.runs import RunService
 from perpatrader.domain.risk import Network
+from perpatrader.infrastructure.account_capacity import (
+    HyperliquidSizingAccountCapacitySource,
+    PaperSizingAccountCapacitySource,
+)
 from perpatrader.infrastructure.db.execution_repository import SqlAlchemyExecutionStore
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.db.pipeline_repository import SqlAlchemyPipelineStore
@@ -51,9 +55,15 @@ def get_agent_pipeline_service(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> AgentPipelineService:
+    network = Network(request.app.state.settings.execution_network)
+    account_capacity = (
+        HyperliquidSizingAccountCapacitySource(request.app.state.testnet_gateway)
+        if network is Network.TESTNET
+        else PaperSizingAccountCapacitySource(session)
+    )
     return AgentPipelineService(
         SqlAlchemyRunRepository(session),
-        SqlAlchemyPipelineStore(session),
+        SqlAlchemyPipelineStore(session, account_capacity),
         request.app.state.model_provider,
         PipelineBudgetConfig(
             maximum_calls=request.app.state.settings.model_maximum_calls,

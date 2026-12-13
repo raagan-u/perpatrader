@@ -20,7 +20,7 @@ from perpatrader.domain.agents import (
 )
 from perpatrader.domain.common import DomainModel
 from perpatrader.domain.decisions import AnalysisOutcome, NoDecisionReason
-from perpatrader.domain.features import SizingPlan, calculate_sizing_plan
+from perpatrader.domain.features import SizingConfig, SizingPlan, calculate_sizing_plan
 from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
@@ -39,6 +39,7 @@ class PipelineInputs(DomainModel):
     mark_price: Decimal = Field(gt=0)
     hourly_funding_rate: Decimal
     equity: Decimal = Field(gt=0)
+    available_margin: Decimal = Field(gt=0)
     atr: Decimal | None = Field(default=None, gt=0)
     direction: AnalysisOutcome
 
@@ -230,12 +231,23 @@ class AgentPipelineService:
                 failure_stage = AgentRole.TRADER
                 if inputs.atr is None:
                     raise ValueError("directional decision requires an available ATR feature")
+                sizing_config = SizingConfig()
+                margin_notional_cap = inputs.available_margin * Decimal(sizing_config.leverage)
+                sizing_config = sizing_config.model_copy(
+                    update={
+                        "maximum_notional": min(
+                            sizing_config.maximum_notional,
+                            margin_notional_cap,
+                        )
+                    }
+                )
                 sizing = calculate_sizing_plan(
                     direction=decision.outcome.value,
                     entry_price=inputs.mark_price,
                     equity=inputs.equity,
                     atr=inputs.atr,
                     hourly_funding_rate=inputs.hourly_funding_rate,
+                    config=sizing_config,
                 )
                 intent = self._build_intent(run.symbol, inputs.mark_price, decision, sizing)
                 trader_call = ModelCall(
