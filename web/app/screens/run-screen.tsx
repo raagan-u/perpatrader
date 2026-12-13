@@ -524,6 +524,19 @@ function EvidenceTabPanel({ market, preparation }: { market: MarketCollection | 
       note: `${available ? "" : `${title(crowding.status)} · `}${title(crowding.direction)} · ${crowding.version}`,
     });
   }
+  if (preparation?.trend) {
+    const trend = preparation.trend;
+    const available = trend.status === "AVAILABLE";
+    const direction = trend.direction ?? "Unavailable";
+    cards.push({
+      label: "Completed-candle trend",
+      status: available ? `${direction} · ${trend.strength ?? 0}/100` : "Unavailable",
+      tone: !available ? "neutral" : direction === "UP" ? "positive" : direction === "DOWN" ? "negative" : "neutral",
+      note: available
+        ? `1h ${Number(trend.return_1h_pct).toFixed(2)}% · 4h ${Number(trend.return_4h_pct).toFixed(2)}% · 24h ${Number(trend.return_24h_pct).toFixed(2)}%`
+        : `${title(trend.status)} · ${trend.completed_bars} complete 1h bars`,
+    });
+  }
   if (market) {
     cards.push(
       { label: "Completed candles", status: market.completed_candles.toLocaleString("en-US"), tone: "positive", note: market.has_forming_candle ? "Forming candle labelled separately" : "No forming candle" },

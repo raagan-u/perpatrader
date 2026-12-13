@@ -121,9 +121,10 @@ model prompts.
 
 The research path runs three analysts concurrently, opposing Bull/Bear cases, a Judge, a
 code-generated typed intent, two opposing risk reviews and a Portfolio Manager. The Trader's size is
-not chosen by a model: completed 15-minute candles produce ATR(14) on complete UTC hourly bars, then
-code applies a 0.5% equity loss budget, a 1.5× ATR/cost-floor stop, a 2R target and a $5,000 proposal
-cap. A reviewer or Portfolio Manager may only reduce that proposal. `NO_TRADE` exits successfully
+not chosen by a model: completed 15-minute candles produce ATR(14) plus deterministic 1h/4h/24h
+trend, moving-average and strength features on complete UTC hourly bars. Code then applies a 0.5%
+equity loss budget, a 1.5× ATR/cost-floor stop, a 2R target and a $5,000 proposal cap. A reviewer or
+Portfolio Manager may only reduce that proposal. `NO_TRADE` exits successfully
 before sizing; failures before the Judge become `NO_DECISION`, while failures afterward preserve the
 Judge's market outcome and mark only the proposal as failed.
 

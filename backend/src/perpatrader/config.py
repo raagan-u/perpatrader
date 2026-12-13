@@ -37,6 +37,13 @@ class Settings(BaseSettings):
         default=None, pattern=r"^0x[0-9a-fA-F]{40}$"
     )
 
+    @property
+    def active_model_profile(self) -> str:
+        """Return the provider/model identity displayed and persisted by the desk."""
+        return (
+            f"openrouter:{self.openrouter_model}" if self.openrouter_api_key else self.model_profile
+        )
+
     @field_validator(
         "hyperliquid_testnet_private_key",
         "hyperliquid_testnet_account_address",

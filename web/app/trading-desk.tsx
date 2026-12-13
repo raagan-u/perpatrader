@@ -216,7 +216,7 @@ export function TradingDesk() {
         if (!controller.signal.aborted) handleFailure(cause, "Run event stream disconnected");
       });
 
-      setPhase("Checking point-in-time readiness and crowding…");
+      setPhase("Checking point-in-time readiness and deterministic features…");
       const prepared = await request<RunPreparation>(`/api/v1/runs/${run.id}/prepare`, {
         method: "POST",
       });

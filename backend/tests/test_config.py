@@ -44,3 +44,14 @@ def test_model_generation_limits_are_bounded_and_reasoning_is_configurable() -> 
 
     with pytest.raises(ValidationError):
         Settings(model_maximum_output_tokens=100)
+
+
+def test_active_model_profile_reports_the_real_provider_model() -> None:
+    assert Settings(openrouter_api_key=None, model_profile="demo").active_model_profile == "demo"
+    assert (
+        Settings(
+            openrouter_api_key="test-key",
+            openrouter_model="meta/muse-ember-1.1:free",
+        ).active_model_profile
+        == "openrouter:meta/muse-ember-1.1:free"
+    )

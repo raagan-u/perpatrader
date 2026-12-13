@@ -271,6 +271,22 @@ export type CrowdingFeature = {
   baseline_open_interest: string | null;
 };
 
+export type CandleTrendFeature = {
+  version: string;
+  status: string;
+  interval: string;
+  direction: "UP" | "DOWN" | "FLAT" | null;
+  strength: number | null;
+  completed_bars: number;
+  latest_close: string | null;
+  return_1h_pct: string | null;
+  return_4h_pct: string | null;
+  return_24h_pct: string | null;
+  sma_fast: string | null;
+  sma_slow: string | null;
+  price_vs_sma_slow_pct: string | null;
+};
+
 export type RunPreparation = {
   run_id: string;
   as_of: string;
@@ -284,5 +300,6 @@ export type RunPreparation = {
     no_decision_reason: string | null;
   };
   crowding: CrowdingFeature | null;
+  trend: CandleTrendFeature;
   evidence_ids: string[];
 };

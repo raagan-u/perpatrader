@@ -39,7 +39,7 @@ async def get_desk(
 ) -> DeskSnapshot:
     """Return the selected venue ledger after its refresh or reconciliation work."""
     return await service.store.desk(
-        principal.actor_id, model_profile=request.app.state.settings.model_profile
+        principal.actor_id, model_profile=request.app.state.settings.active_model_profile
     )
 
 

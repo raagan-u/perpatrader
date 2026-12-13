@@ -12,9 +12,11 @@ from perpatrader.domain.decisions import (
     ReadinessReport,
 )
 from perpatrader.domain.features import (
+    CandleTrendFeature,
     CrowdingFeature,
     VolatilityFeature,
     calculate_atr_feature,
+    calculate_candle_trend_feature,
     calculate_crowding_score,
 )
 from perpatrader.domain.market import PointInTimeMarketData, PointInTimeMarketRepository
@@ -27,6 +29,7 @@ class RunPreparationSnapshot(DomainModel):
     readiness: ReadinessReport
     crowding: CrowdingFeature | None
     volatility: VolatilityFeature
+    trend: CandleTrendFeature
     evidence_ids: tuple[UUID, ...]
 
 
@@ -39,12 +42,14 @@ class RunPreparationWriter(Protocol):
         readiness: ReadinessReport,
         crowding: CrowdingFeature | None,
         volatility: VolatilityFeature,
+        trend: CandleTrendFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot: ...
 
 
 class PrepareRunService:
     """Freeze point-in-time evidence and code features before any model is called."""
+
     def __init__(
         self,
         runs: RunRepository,
@@ -82,12 +87,14 @@ class PrepareRunService:
             else None
         )
         volatility = calculate_atr_feature(market.candles)
+        trend = calculate_candle_trend_feature(market.candles)
         return await self.writer.persist(
             run=run,
             market=market,
             readiness=readiness,
             crowding=crowding,
             volatility=volatility,
+            trend=trend,
             actor_id=actor_id,
         )
 

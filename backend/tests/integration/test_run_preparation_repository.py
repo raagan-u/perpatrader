@@ -8,6 +8,9 @@ from sqlalchemy import delete, func, select
 from perpatrader.application.runs import CreateRunCommand
 from perpatrader.domain.decisions import DataRequirement, DecisionReadinessPolicy
 from perpatrader.domain.features import (
+    CandleTrendDirection,
+    CandleTrendFeature,
+    CandleTrendStatus,
     CrowdingDirection,
     CrowdingFeature,
     CrowdingStatus,
@@ -72,6 +75,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
             market = _market(now)
             crowding = _crowding()
             volatility = _volatility()
+            trend = _trend()
 
             first = await writer.persist(
                 run=run,
@@ -79,6 +83,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
                 readiness=readiness,
                 crowding=crowding,
                 volatility=volatility,
+                trend=trend,
                 actor_id="preparation-test",
             )
             second = await writer.persist(
@@ -87,6 +92,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
                 readiness=readiness,
                 crowding=crowding,
                 volatility=volatility,
+                trend=trend,
                 actor_id="preparation-test",
             )
 
@@ -94,7 +100,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
             assert first.evidence_ids == second.evidence_ids
             assert await _count(session, EvidenceItem, run.id) == 2
             assert await _count(session, ReadinessCheckRecord, run.id) == 1
-            assert await _count(session, RunFeatureRecord, run.id) == 2
+            assert await _count(session, RunFeatureRecord, run.id) == 3
     finally:
         if run_id is not None:
             async with database.session_factory() as cleanup:
@@ -172,5 +178,24 @@ def _volatility() -> VolatilityFeature:
         interval="1h",
         atr=Decimal("200"),
         completed_bars=15,
+        source_ids=("test:candle",),
+    )
+
+
+def _trend() -> CandleTrendFeature:
+    return CandleTrendFeature(
+        version="candle-trend-v1",
+        status=CandleTrendStatus.AVAILABLE,
+        interval="1h",
+        direction=CandleTrendDirection.UP,
+        strength=75,
+        completed_bars=25,
+        latest_close=Decimal("100000"),
+        return_1h_pct=Decimal("0.1"),
+        return_4h_pct=Decimal("0.4"),
+        return_24h_pct=Decimal("1.2"),
+        sma_fast=Decimal("99900"),
+        sma_slow=Decimal("99500"),
+        price_vs_sma_slow_pct=Decimal("0.5025"),
         source_ids=("test:candle",),
     )

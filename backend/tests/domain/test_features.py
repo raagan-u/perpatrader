@@ -2,11 +2,14 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from perpatrader.domain.features import (
+    CandleTrendDirection,
+    CandleTrendStatus,
     CrowdingDirection,
     CrowdingLabel,
     CrowdingStatus,
     VolatilityStatus,
     calculate_atr_feature,
+    calculate_candle_trend_feature,
     calculate_crowding_score,
     calculate_sizing_plan,
 )
@@ -101,6 +104,29 @@ def test_atr_reports_insufficient_history_instead_of_guessing() -> None:
     assert feature.atr is None
 
 
+def test_candle_trend_summarizes_completed_multi_horizon_momentum() -> None:
+    feature = calculate_candle_trend_feature(tuple(_trend_candle(index) for index in range(100)))
+
+    assert feature.status is CandleTrendStatus.AVAILABLE
+    assert feature.direction is CandleTrendDirection.UP
+    assert feature.strength == 100
+    assert feature.completed_bars == 25
+    assert feature.return_1h_pct is not None and feature.return_1h_pct > 0
+    assert feature.return_4h_pct is not None and feature.return_4h_pct > 0
+    assert feature.return_24h_pct is not None and feature.return_24h_pct > 0
+    assert feature.sma_fast is not None
+    assert feature.sma_slow is not None
+    assert feature.sma_fast > feature.sma_slow
+    assert len(feature.source_ids) == 100
+
+
+def test_candle_trend_reports_insufficient_history_without_guessing() -> None:
+    feature = calculate_candle_trend_feature(tuple(_trend_candle(index) for index in range(96)))
+
+    assert feature.status is CandleTrendStatus.INSUFFICIENT_HISTORY
+    assert feature.direction is None
+
+
 def test_sizing_caps_notional_and_builds_two_r_long_geometry() -> None:
     plan = calculate_sizing_plan(
         direction="LONG",
@@ -186,6 +212,27 @@ def _atr_candle(index: int) -> CandleObservation:
         high=Decimal("100100"),
         low=Decimal("99900"),
         close=Decimal("100000"),
+        volume=Decimal("1"),
+        trade_count=1,
+        is_final=True,
+    )
+
+
+def _trend_candle(index: int) -> CandleObservation:
+    open_time = AS_OF - timedelta(hours=25) + timedelta(minutes=15 * index)
+    close = Decimal("10000") + Decimal(index)
+    return CandleObservation(
+        source_id=f"trend-{index}",
+        symbol="BTC",
+        interval="15m",
+        open_time=open_time,
+        close_time=open_time + timedelta(minutes=15),
+        available_at=open_time + timedelta(minutes=15),
+        ingested_at=AS_OF,
+        open=close - Decimal(1),
+        high=close + Decimal(2),
+        low=close - Decimal(2),
+        close=close,
         volume=Decimal("1"),
         trade_count=1,
         is_final=True,

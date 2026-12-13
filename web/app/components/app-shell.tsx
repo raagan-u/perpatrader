@@ -36,6 +36,10 @@ export function AppShell({
   const marketFeedHealthy = liveFeed?.state === "LIVE";
   const marketFeedDegraded = liveFeed?.state === "STALE" || liveFeed?.state === "RECONNECTING" || liveFeed?.state === "STOPPED";
   const marketFeedLabel = liveFeed ? `Market WS ${liveFeed.state.toLowerCase()}` : "Market WS unknown";
+  const modelProfile = desk?.model_profile ?? "—";
+  const modelLabel = modelProfile.startsWith("openrouter:")
+    ? modelProfile.slice("openrouter:".length).split("/").at(-1)
+    : modelProfile;
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink">
@@ -61,7 +65,7 @@ export function AppShell({
         </nav>
         <div className="ml-auto flex flex-wrap items-center gap-2 text-[13px]">
           <span className={`rounded-lg border px-2.5 py-1 font-bold tracking-[0.08em] ${network === "MAINNET" ? "border-negative text-negative" : network === "TESTNET" ? "border-info text-info" : "border-[#6b6e78] text-ink"}`}>{network}</span>
-          <span className="hidden px-2 text-[#c9cad0] md:inline">Model: {desk?.model_profile ?? "—"}</span>
+          <span className="hidden px-2 text-[#c9cad0] md:inline" title={modelProfile}>Model: {modelLabel}</span>
           <span className={`hidden items-center gap-1.5 px-2 sm:inline-flex ${connected ? "text-positive" : "text-negative"}`}><span className={`relative inline-block size-2 rounded-full bg-current ${connected ? "animate-pulse-ring" : ""}`} aria-hidden />{connected ? "API connected" : "API disconnected"}</span>
           <span className={`hidden items-center gap-1.5 px-2 lg:inline-flex ${marketFeedHealthy ? "text-positive" : marketFeedDegraded ? "text-negative" : "text-muted"}`} title={liveFeed ? `${liveFeed.reconnect_count} reconnects; ${liveFeed.dropped_messages} dropped messages` : undefined}><span className={`relative inline-block size-2 rounded-full bg-current ${marketFeedHealthy ? "animate-pulse-ring" : ""}`} aria-hidden />{marketFeedLabel}</span>
           {age && <span className="hidden px-2 text-positive md:inline">✓ Data fresh {age.replace(" ago", "")}</span>}

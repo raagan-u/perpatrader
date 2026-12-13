@@ -8,6 +8,8 @@ from perpatrader.application.preparation import PrepareRunService, RunPreparatio
 from perpatrader.application.runs import RunSnapshot
 from perpatrader.domain.decisions import NoDecisionReason, ReadinessReport
 from perpatrader.domain.features import (
+    CandleTrendFeature,
+    CandleTrendStatus,
     CrowdingFeature,
     CrowdingStatus,
     VolatilityFeature,
@@ -55,6 +57,7 @@ class CapturingWriter:
         readiness: ReadinessReport,
         crowding: CrowdingFeature | None,
         volatility: VolatilityFeature,
+        trend: CandleTrendFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot:
         del market, actor_id
@@ -66,6 +69,7 @@ class CapturingWriter:
             readiness=readiness,
             crowding=crowding,
             volatility=volatility,
+            trend=trend,
             evidence_ids=(),
         )
 
@@ -84,6 +88,7 @@ async def test_prepare_run_accepts_fresh_critical_evidence() -> None:
     assert prepared.crowding is not None
     assert prepared.crowding.status is CrowdingStatus.INSUFFICIENT_FUNDING_HISTORY
     assert prepared.volatility.status is VolatilityStatus.AVAILABLE
+    assert prepared.trend.status is CandleTrendStatus.INSUFFICIENT_HISTORY
 
 
 @pytest.mark.asyncio

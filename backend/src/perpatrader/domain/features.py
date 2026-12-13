@@ -33,6 +33,17 @@ class VolatilityStatus(StrEnum):
     INSUFFICIENT_HISTORY = "INSUFFICIENT_HISTORY"
 
 
+class CandleTrendStatus(StrEnum):
+    AVAILABLE = "AVAILABLE"
+    INSUFFICIENT_HISTORY = "INSUFFICIENT_HISTORY"
+
+
+class CandleTrendDirection(StrEnum):
+    UP = "UP"
+    DOWN = "DOWN"
+    FLAT = "FLAT"
+
+
 class VolatilityConfig(DomainModel):
     version: str = "atr-volatility-v1"
     period: int = Field(default=14, ge=2, le=100)
@@ -47,6 +58,32 @@ class VolatilityFeature(DomainModel):
     interval: str
     atr: Decimal | None = Field(default=None, gt=0)
     completed_bars: int = Field(ge=0)
+    source_ids: tuple[str, ...] = ()
+
+
+class CandleTrendConfig(DomainModel):
+    version: str = "candle-trend-v1"
+    source_interval: str = "15m"
+    target_interval: str = "1h"
+    fast_period: int = Field(default=6, ge=2)
+    slow_period: int = Field(default=24, ge=4)
+    momentum_period: int = Field(default=4, ge=2)
+
+
+class CandleTrendFeature(DomainModel):
+    version: str
+    status: CandleTrendStatus
+    interval: str
+    direction: CandleTrendDirection | None = None
+    strength: int | None = Field(default=None, ge=0, le=100)
+    completed_bars: int = Field(ge=0)
+    latest_close: Decimal | None = Field(default=None, gt=0)
+    return_1h_pct: Decimal | None = None
+    return_4h_pct: Decimal | None = None
+    return_24h_pct: Decimal | None = None
+    sma_fast: Decimal | None = Field(default=None, gt=0)
+    sma_slow: Decimal | None = Field(default=None, gt=0)
+    price_vs_sma_slow_pct: Decimal | None = None
     source_ids: tuple[str, ...] = ()
 
 
@@ -208,31 +245,7 @@ def calculate_atr_feature(
     """Derive ATR(14) from completed 15-minute candles grouped into UTC hours."""
 
     resolved = config or VolatilityConfig()
-    eligible = sorted(
-        (
-            candle
-            for candle in candles
-            if candle.is_final and candle.interval == resolved.source_interval
-        ),
-        key=lambda candle: candle.open_time,
-    )
-    hourly: list[tuple[Decimal, Decimal, Decimal, tuple[str, ...]]] = []
-    groups: dict[datetime, list[CandleObservation]] = {}
-    for candle in eligible:
-        hour = ensure_utc(candle.open_time).replace(minute=0, second=0, microsecond=0)
-        groups.setdefault(hour, []).append(candle)
-    for hour in sorted(groups):
-        group = sorted(groups[hour], key=lambda candle: candle.open_time)
-        if len(group) != 4:
-            continue
-        hourly.append(
-            (
-                max(candle.high for candle in group),
-                min(candle.low for candle in group),
-                group[-1].close,
-                tuple(candle.source_id for candle in group),
-            )
-        )
+    hourly = _completed_hourly_bars(candles, resolved.source_interval)
 
     required = resolved.period + 1
     if len(hourly) < required:
@@ -270,6 +283,110 @@ def calculate_atr_feature(
         completed_bars=len(hourly),
         source_ids=tuple(source_id for bar in window for source_id in bar[3]),
     )
+
+
+def calculate_candle_trend_feature(
+    candles: tuple[CandleObservation, ...],
+    config: CandleTrendConfig | None = None,
+) -> CandleTrendFeature:
+    """Summarize completed candles into deterministic multi-horizon trend signals."""
+
+    resolved = config or CandleTrendConfig()
+    hourly = _completed_hourly_bars(candles, resolved.source_interval)
+    required = max(
+        resolved.fast_period,
+        resolved.slow_period + 1,
+        resolved.momentum_period + 1,
+        2,
+    )
+    if len(hourly) < required:
+        return CandleTrendFeature(
+            version=resolved.version,
+            status=CandleTrendStatus.INSUFFICIENT_HISTORY,
+            interval=resolved.target_interval,
+            completed_bars=len(hourly),
+            source_ids=tuple(source_id for bar in hourly for source_id in bar[3]),
+        )
+
+    window = hourly[-required:]
+    closes = [bar[2] for bar in window]
+    latest = closes[-1]
+    return_1h = _percentage_change(latest, closes[-2])
+    return_momentum = _percentage_change(latest, closes[-(resolved.momentum_period + 1)])
+    return_slow = _percentage_change(latest, closes[-(resolved.slow_period + 1)])
+    fast_sma = sum(closes[-resolved.fast_period :], start=Decimal(0)) / Decimal(
+        resolved.fast_period
+    )
+    slow_sma = sum(closes[-resolved.slow_period :], start=Decimal(0)) / Decimal(
+        resolved.slow_period
+    )
+    price_vs_slow = _percentage_change(latest, slow_sma)
+    score = sum(
+        (
+            _sign(latest - fast_sma),
+            _sign(fast_sma - slow_sma),
+            _sign(return_momentum),
+            _sign(return_slow),
+        )
+    )
+    direction = (
+        CandleTrendDirection.UP
+        if score >= 2
+        else CandleTrendDirection.DOWN
+        if score <= -2
+        else CandleTrendDirection.FLAT
+    )
+    return CandleTrendFeature(
+        version=resolved.version,
+        status=CandleTrendStatus.AVAILABLE,
+        interval=resolved.target_interval,
+        direction=direction,
+        strength=abs(score) * 25,
+        completed_bars=len(hourly),
+        latest_close=latest,
+        return_1h_pct=return_1h,
+        return_4h_pct=return_momentum,
+        return_24h_pct=return_slow,
+        sma_fast=fast_sma,
+        sma_slow=slow_sma,
+        price_vs_sma_slow_pct=price_vs_slow,
+        source_ids=tuple(source_id for bar in window for source_id in bar[3]),
+    )
+
+
+def _completed_hourly_bars(
+    candles: tuple[CandleObservation, ...], source_interval: str
+) -> list[tuple[Decimal, Decimal, Decimal, tuple[str, ...]]]:
+    eligible = sorted(
+        (candle for candle in candles if candle.is_final and candle.interval == source_interval),
+        key=lambda candle: candle.open_time,
+    )
+    groups: dict[datetime, list[CandleObservation]] = {}
+    for candle in eligible:
+        hour = ensure_utc(candle.open_time).replace(minute=0, second=0, microsecond=0)
+        groups.setdefault(hour, []).append(candle)
+    hourly: list[tuple[Decimal, Decimal, Decimal, tuple[str, ...]]] = []
+    for hour in sorted(groups):
+        group = sorted(groups[hour], key=lambda candle: candle.open_time)
+        if len(group) != 4:
+            continue
+        hourly.append(
+            (
+                max(candle.high for candle in group),
+                min(candle.low for candle in group),
+                group[-1].close,
+                tuple(candle.source_id for candle in group),
+            )
+        )
+    return hourly
+
+
+def _percentage_change(current: Decimal, baseline: Decimal) -> Decimal:
+    return ((current / baseline) - Decimal(1)) * Decimal(100)
+
+
+def _sign(value: Decimal) -> int:
+    return 1 if value > 0 else -1 if value < 0 else 0
 
 
 def calculate_sizing_plan(

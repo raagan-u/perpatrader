@@ -92,12 +92,14 @@ def get_execution_service(
         return ApprovalExecutionService(
             SqlAlchemyTestnetExecutionStore(
                 session,
-                model_profile=request.app.state.settings.model_profile,
+                model_profile=request.app.state.settings.active_model_profile,
                 gateway=request.app.state.testnet_gateway,
             ),
             network=Network.TESTNET,
         )
     return ApprovalExecutionService(
-        SqlAlchemyExecutionStore(session, model_profile=request.app.state.settings.model_profile),
+        SqlAlchemyExecutionStore(
+            session, model_profile=request.app.state.settings.active_model_profile
+        ),
         network=Network.PAPER,
     )
