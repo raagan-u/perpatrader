@@ -73,3 +73,25 @@ outputs through OpenRouter; every response is still validated and persisted befo
 The approval endpoint accepts `APPROVE` or `REJECT`; an optional lower `notional` creates a new
 immutable intent revision. Approval is not execution authority by itself: every approved revision
 must pass the code-only risk gate before the paper venue creates a fill.
+
+Paper orders persist the complete lifecycle from intent through acknowledgement and terminal state.
+An entry is deliberately split into partial and final fills, and a reduce-only protective stop rests
+as a child order. Desk reads mark positions from the latest stored Hyperliquid context, accrue the
+paper funding estimate and trigger crossed stops.
+
+```bash
+# Close half of the current BTC paper position through the same deterministic gate.
+curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  -H "Content-Type: application/json" -d '{"fraction":"0.5"}' \
+  http://localhost:8000/api/v1/desk/positions/BTC/reduce
+
+# Report orphan stops or positions without protection; reconciliation never silently overwrites them.
+curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  http://localhost:8000/api/v1/desk/reconciliation
+
+# Activate the kill switch and deliberately flatten protected paper positions.
+curl -X PUT -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"active":true,"flatten_positions":true}' \
+  http://localhost:8000/api/v1/desk/kill-switch
+```

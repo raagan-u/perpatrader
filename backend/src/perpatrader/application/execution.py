@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from pydantic import Field
 
 from perpatrader.domain.common import DomainModel
-from perpatrader.domain.orders import OrderIntent
+from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
 from perpatrader.domain.risk import GateDecision, Network, RiskContext, RiskGate, RiskLimits
 
 
@@ -22,6 +22,11 @@ class ApprovalCommand(DomainModel):
     reason: str | None = Field(default=None, max_length=1_000)
 
 
+class ReducePositionCommand(DomainModel):
+    fraction: Decimal = Field(gt=0, le=1)
+    reason: str | None = Field(default=None, max_length=1_000)
+
+
 class ExecutionCandidate(DomainModel):
     intent: OrderIntent
     mark_price: Decimal
@@ -33,6 +38,22 @@ class ExecutionCandidate(DomainModel):
     kill_switch_active: bool
 
 
+class ReductionCandidate(DomainModel):
+    run_id: UUID
+    entry_order_id: UUID
+    symbol: str
+    side: str
+    quantity: Decimal = Field(gt=0)
+    entry_price: Decimal = Field(gt=0)
+    mark_price: Decimal = Field(gt=0)
+    leverage: int = Field(ge=1)
+    market_available_at: datetime
+    account_available_at: datetime
+    daily_pnl: Decimal
+    total_exposure: Decimal = Field(ge=0)
+    kill_switch_active: bool
+
+
 class ApprovalResult(DomainModel):
     run_id: UUID
     status: str
@@ -41,6 +62,25 @@ class ApprovalResult(DomainModel):
     order_id: UUID | None
     fill_id: UUID | None
     message: str
+
+
+class ReductionResult(DomainModel):
+    status: str
+    order_id: UUID | None
+    fill_id: UUID | None
+    closed_quantity: Decimal
+    remaining_quantity: Decimal
+    realized_pnl: Decimal
+    fee: Decimal
+    gate: GateDecision
+    message: str
+
+
+class ReconciliationResult(DomainModel):
+    healthy: bool
+    differences: tuple[str, ...]
+    checked_positions: int
+    checked_open_orders: int
 
 
 class DeskAccount(DomainModel):
@@ -74,13 +114,32 @@ class DeskFill(DomainModel):
     filled_at: datetime
 
 
+class DeskOrder(DomainModel):
+    id: UUID
+    run_id: UUID
+    parent_order_id: UUID | None
+    client_order_id: str
+    venue_order_id: str | None
+    symbol: str
+    side: str
+    purpose: str
+    state: str
+    requested_quantity: Decimal
+    filled_quantity: Decimal
+    limit_price: Decimal | None
+    trigger_price: Decimal | None
+    reduce_only: bool
+    created_at: datetime
+    updated_at: datetime
+
+
 class DeskSnapshot(DomainModel):
     network: Network
     model_profile: str
     account: DeskAccount
     positions: tuple[DeskPosition, ...]
     fills: tuple[DeskFill, ...]
-    open_orders: tuple[dict[str, object], ...]
+    open_orders: tuple[DeskOrder, ...]
 
 
 class ExecutionStore(Protocol):
@@ -102,7 +161,24 @@ class ExecutionStore(Protocol):
 
     async def desk(self, actor_id: str, *, model_profile: str) -> DeskSnapshot: ...
 
-    async def set_kill_switch(self, actor_id: str, *, active: bool) -> DeskSnapshot: ...
+    async def set_kill_switch(
+        self, actor_id: str, *, active: bool, flatten_positions: bool = False
+    ) -> DeskSnapshot: ...
+
+    async def load_reduction_candidate(
+        self, actor_id: str, symbol: str
+    ) -> ReductionCandidate | None: ...
+
+    async def execute_reduction(
+        self,
+        candidate: ReductionCandidate,
+        intent: OrderIntent,
+        command: ReducePositionCommand,
+        gate: GateDecision,
+        actor_id: str,
+    ) -> ReductionResult: ...
+
+    async def reconcile(self, actor_id: str) -> ReconciliationResult: ...
 
 
 class ApprovalExecutionService:
@@ -130,18 +206,7 @@ class ApprovalExecutionService:
                 }
             )
         now = datetime.now(UTC)
-        limits = RiskLimits(
-            network=Network.PAPER,
-            allowed_symbols=frozenset({"BTC", "ETH", "SOL"}),
-            max_order_notional=Decimal("5000"),
-            max_position_notional=Decimal("10000"),
-            max_total_exposure=Decimal("25000"),
-            max_leverage=3,
-            max_daily_loss=Decimal("2000"),
-            max_price_deviation_bps=Decimal("50"),
-            market_max_age_seconds=300,
-            account_max_age_seconds=300,
-        )
+        limits = self._paper_limits()
         gate = self.gate.evaluate(
             intent=intent,
             context=RiskContext(
@@ -159,3 +224,68 @@ class ApprovalExecutionService:
             limits=limits,
         )
         return await self.store.execute(run_id, candidate, intent, command, gate, actor_id)
+
+    async def reduce_position(
+        self,
+        symbol: str,
+        command: ReducePositionCommand,
+        *,
+        actor_id: str,
+    ) -> ReductionResult | None:
+        candidate = await self.store.load_reduction_candidate(actor_id, symbol.upper())
+        if candidate is None:
+            return None
+        close_quantity = candidate.quantity * command.fraction
+        is_long = candidate.side == "LONG"
+        side = Side.SELL if is_long else Side.BUY
+        mark = candidate.mark_price
+        intent = OrderIntent(
+            intent_id=uuid4(),
+            revision=1,
+            created_at=datetime.now(UTC),
+            symbol=candidate.symbol,
+            side=side,
+            notional=close_quantity * mark,
+            order_type=OrderType.LIMIT,
+            limit_price=mark,
+            leverage=candidate.leverage,
+            stop_loss=mark * (Decimal("1.02") if side is Side.SELL else Decimal("0.98")),
+            take_profit=mark * (Decimal("0.98") if side is Side.SELL else Decimal("1.02")),
+            reduce_only=True,
+            time_in_force=TimeInForce.IOC,
+            thesis="Trader-requested reduce-only position close.",
+            invalidation_condition="Reduction is cancelled if deterministic checks reject it.",
+        )
+        now = datetime.now(UTC)
+        gate = self.gate.evaluate(
+            intent=intent,
+            context=RiskContext(
+                as_of=now,
+                network=Network.PAPER,
+                mark_price=mark,
+                market_available_at=candidate.market_available_at,
+                account_available_at=candidate.account_available_at,
+                daily_pnl=candidate.daily_pnl,
+                current_position_notional=candidate.quantity * mark,
+                total_exposure=candidate.total_exposure,
+                kill_switch_active=candidate.kill_switch_active,
+                approval_valid=True,
+            ),
+            limits=self._paper_limits(),
+        )
+        return await self.store.execute_reduction(candidate, intent, command, gate, actor_id)
+
+    @staticmethod
+    def _paper_limits() -> RiskLimits:
+        return RiskLimits(
+            network=Network.PAPER,
+            allowed_symbols=frozenset({"BTC", "ETH", "SOL"}),
+            max_order_notional=Decimal("5000"),
+            max_position_notional=Decimal("10000"),
+            max_total_exposure=Decimal("25000"),
+            max_leverage=3,
+            max_daily_loss=Decimal("2000"),
+            max_price_deviation_bps=Decimal("50"),
+            market_max_age_seconds=300,
+            account_max_age_seconds=300,
+        )

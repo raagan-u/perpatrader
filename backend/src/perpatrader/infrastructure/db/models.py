@@ -364,12 +364,41 @@ class OrderRecord(Base):
     intent_id: Mapped[UUID] = mapped_column(
         ForeignKey("order_intents.id", ondelete="RESTRICT"), nullable=False
     )
+    parent_order_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    actor_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    network: Mapped[str] = mapped_column(String(16), nullable=False)
     state: Mapped[str] = mapped_column(String(32), nullable=False)
     purpose: Mapped[str] = mapped_column(String(16), nullable=False)
     client_order_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     venue_order_id: Mapped[str | None] = mapped_column(String(128))
+    requested_quantity: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    filled_quantity: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False, default=0)
+    average_fill_price: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    trigger_price: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
     submitted_payload: Mapped[JSON] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class OrderTransitionRecord(Base):
+    __tablename__ = "order_transitions"
+    __table_args__ = (Index("ix_order_transitions_order_id_id", "order_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    order_id: Mapped[UUID] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), nullable=False
+    )
+    from_state: Mapped[str | None] = mapped_column(String(32))
+    to_state: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str] = mapped_column(String(128), nullable=False)
+    payload: Mapped[JSON] = mapped_column(JSONB, nullable=False, default=dict)
+    occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
