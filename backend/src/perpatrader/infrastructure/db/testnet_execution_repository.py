@@ -76,6 +76,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         self.gateway = gateway
 
     async def load_candidate(self, run_id: UUID, actor_id: str) -> ExecutionCandidate | None:
+        """Combine the pending intent with newest market and live account risk state."""
         run = await self.session.get(AnalysisRun, run_id)
         if run is None or run.status != "AWAITING_APPROVAL":
             return None
@@ -113,6 +114,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         gate: GateDecision,
         actor_id: str,
     ) -> ApprovalResult:
+        """Persist before submission, place once, and return a durable venue outcome."""
         run = await self._locked_run(run_id)
         if intent.intent_id != candidate.intent.intent_id:
             self.session.add(_intent_record(run_id, intent))
@@ -266,6 +268,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         )
 
     async def desk(self, actor_id: str, *, model_profile: str) -> DeskSnapshot:
+        """Reconcile first, then return live TESTNET account and durable orders."""
         await self.reconcile(actor_id)
         state = await asyncio.to_thread(self.gateway.account_state)
         summary = state.get("marginSummary", {})
@@ -363,6 +366,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         gate: GateDecision,
         actor_id: str,
     ) -> ReductionResult:
+        """Submit one gated reduce-only order and maintain protection afterward."""
         if not gate.passed:
             return ReductionResult(
                 status="GATE_REJECTED",
@@ -464,6 +468,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         )
 
     async def reconcile(self, actor_id: str) -> ReconciliationResult:
+        """Resolve local orders against venue orders, fills, positions, and client IDs."""
         venue_orders, venue_fills, state = await asyncio.gather(
             asyncio.to_thread(self.gateway.open_orders),
             asyncio.to_thread(self.gateway.fills),
@@ -522,6 +527,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
     async def set_kill_switch(
         self, actor_id: str, *, active: bool, flatten_positions: bool = False
     ) -> DeskSnapshot:
+        """Persist kill state, cancel entries, optionally flatten, then return Desk."""
         control = await self._control(actor_id)
         control.kill_switch_active = active
         control.updated_at = datetime.now(UTC)

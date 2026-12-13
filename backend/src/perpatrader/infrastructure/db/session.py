@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import (
 
 
 class Database:
+    """Own the async engine and yield request-scoped transactional sessions."""
     def __init__(self, url: str, *, echo: bool = False) -> None:
         self.engine: AsyncEngine = create_async_engine(url, echo=echo, pool_pre_ping=True)
         self.session_factory = async_sessionmaker(

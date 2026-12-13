@@ -119,6 +119,7 @@ class HyperliquidTestnetGateway:
         self._metadata: dict[str, HyperliquidSymbolMetadata] | None = None
 
     def metadata(self, symbol: str) -> HyperliquidSymbolMetadata:
+        """Return cached venue constraints used before each TESTNET submission."""
         if self._metadata is None:
             self._metadata = {
                 str(item["name"]): HyperliquidSymbolMetadata(
@@ -158,6 +159,7 @@ class HyperliquidTestnetGateway:
         client_id: str,
         leverage: int | None = None,
     ) -> HyperliquidOrderAck:
+        """Submit one client-identified TESTNET limit and return its parsed outcome."""
         metadata = self.metadata(symbol)
         normalized_price, normalized_quantity = metadata.normalize(
             side=side, price=price, quantity=quantity
@@ -187,6 +189,7 @@ class HyperliquidTestnetGateway:
         kind: str,
         client_id: str,
     ) -> HyperliquidOrderAck:
+        """Place a venue-hosted reduce-only stop-loss or take-profit trigger."""
         if kind not in {"sl", "tp"}:
             raise ValueError("trigger kind must be sl or tp")
         metadata = self.metadata(symbol)

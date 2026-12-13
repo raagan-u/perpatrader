@@ -53,6 +53,7 @@ class RunRepository(Protocol):
 
 
 class RunService:
+    """Facade used by run routes and SSE over the persistence port."""
     def __init__(self, repository: RunRepository) -> None:
         self.repository = repository
 

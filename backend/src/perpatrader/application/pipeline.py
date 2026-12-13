@@ -132,6 +132,7 @@ class _Budget:
 
 
 class AgentPipelineService:
+    """Orchestrate bounded agents, deterministic sizing, and durable proposal output."""
     def __init__(
         self,
         runs: RunRepository,
@@ -145,6 +146,7 @@ class AgentPipelineService:
         self.budget_config = budget_config or PipelineBudgetConfig()
 
     async def execute(self, run_id: UUID, *, actor_id: str) -> PipelineSnapshot | None:
+        """Called after preparation; return the persisted decision and optional intent."""
         log_event(logger, "pipeline_started", run_id=str(run_id), actor_id=actor_id)
         run = await self.runs.get(run_id)
         if run is None:

@@ -62,11 +62,14 @@ class ReadinessReport(DomainModel):
 
 
 class DecisionReadinessPolicy:
+    """Convert evidence presence and age into a fail-closed pre-model verdict."""
+
     version = "decision-readiness-v1"
 
     def evaluate(
         self, *, as_of: AwareDatetime, requirements: tuple[DataRequirement, ...]
     ) -> ReadinessReport:
+        """Preparation persists every returned check for audit and Run UI display."""
         as_of_utc = ensure_utc(as_of)
         checks: list[ReadinessCheck] = []
 

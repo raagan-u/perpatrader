@@ -84,6 +84,8 @@ class MarketEvidenceBatch(DomainModel):
 
 
 class LiveMarketUpdate(DomainModel):
+    """One normalized WebSocket observation ready for asynchronous persistence."""
+
     source: str = "HYPERLIQUID"
     network: str = "MAINNET"
     channel: str
@@ -142,6 +144,8 @@ class LiveMarketQuote(DomainModel):
 
 
 class PointInTimeMarketData(DomainModel):
+    """Evidence eligible at a run clock; preparation converts it into frozen items."""
+
     source: str
     network: str
     symbol: str

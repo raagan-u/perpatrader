@@ -135,6 +135,8 @@ class OrderBookSnapshot(Base):
 
 
 class AnalysisRun(Base):
+    """Compact lifecycle index used by run listing, orchestration, and History."""
+
     __tablename__ = "analysis_runs"
     __table_args__ = (
         Index("ix_analysis_runs_created_at_id", "created_at", "id"),
@@ -171,6 +173,8 @@ class AnalysisRun(Base):
 
 
 class EvidenceItem(Base):
+    """Immutable run-scoped reference and payload selected by point-in-time preparation."""
+
     __tablename__ = "evidence_items"
     __table_args__ = (
         Index("ix_evidence_items_run_available", "run_id", "available_at"),
@@ -274,6 +278,8 @@ class DecisionRecord(Base):
 
 
 class OrderIntentRecord(Base):
+    """Persisted immutable proposal revision referenced by approval and execution."""
+
     __tablename__ = "order_intents"
     __table_args__ = (
         CheckConstraint("notional > 0", name="positive_notional"),
@@ -355,6 +361,8 @@ class ApprovalRecord(Base):
 
 
 class OrderRecord(Base):
+    """Current execution state; append-only transitions retain how it changed."""
+
     __tablename__ = "orders"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -467,6 +475,8 @@ class PaperPositionRecord(Base):
 
 
 class RunEvent(Base):
+    """Durable product milestone replayed by SSE and reconstructed by History."""
+
     __tablename__ = "run_events"
     __table_args__ = (Index("ix_run_events_run_id_id", "run_id", "id"),)
 
@@ -484,6 +494,8 @@ class RunEvent(Base):
 
 
 class AuditEvent(Base):
+    """Actor/action/resource record for accountability beyond product events."""
+
     __tablename__ = "audit_events"
     __table_args__ = (
         Index("ix_audit_events_resource", "resource_type", "resource_id"),

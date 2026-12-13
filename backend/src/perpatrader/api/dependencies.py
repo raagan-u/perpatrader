@@ -26,6 +26,7 @@ from perpatrader.infrastructure.db.testnet_execution_repository import (
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """Yield one database session to all dependencies in the current request."""
     async for session in request.app.state.database.session():
         yield session
 
@@ -62,6 +63,7 @@ def get_agent_pipeline_service(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> AgentPipelineService:
+    """Compose the pipeline with network-specific capacity and model budgets."""
     network = Network(request.app.state.settings.execution_network)
     account_capacity = (
         HyperliquidSizingAccountCapacitySource(request.app.state.testnet_gateway)
@@ -84,6 +86,7 @@ def get_execution_service(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ApprovalExecutionService:
+    """Select PAPER or TESTNET storage behind the network-neutral use case."""
     network = Network(request.app.state.settings.execution_network)
     if network is Network.TESTNET:
         return ApprovalExecutionService(

@@ -113,6 +113,7 @@ def calculate_crowding_score(
     oi_baseline: PerpContextObservation | None,
     config: CrowdingConfig | None = None,
 ) -> CrowdingFeature:
+    """Score funding percentile plus OI change for preparation to persist per run."""
     resolved = config or CrowdingConfig()
     as_of_utc = ensure_utc(as_of)
     current_rate = current.funding_rate

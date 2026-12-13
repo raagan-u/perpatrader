@@ -24,6 +24,8 @@ class TimeInForce(StrEnum):
 
 
 class OrderIntent(DomainModel):
+    """Immutable proposal shared by pipeline, approval, gate, persistence, and venues."""
+
     intent_id: UUID
     revision: int = Field(ge=1)
     created_at: AwareDatetime
@@ -119,6 +121,7 @@ _ALLOWED_TRANSITIONS: dict[OrderState, frozenset[OrderState]] = {
 
 
 def transition_order(current: OrderState, target: OrderState) -> OrderState:
+    """Validate repository lifecycle changes and return the accepted target state."""
     if target not in _ALLOWED_TRANSITIONS[current]:
         raise ValueError(f"invalid order transition: {current.value} -> {target.value}")
     return target
@@ -137,6 +140,7 @@ class NormalizedOrder(DomainModel):
 
 
 def normalize_order(*, intent: OrderIntent, rules: VenueRules) -> NormalizedOrder:
+    """Round without increasing exposure and return venue-safe order values."""
     price_rounding = ROUND_DOWN if intent.side is Side.BUY else ROUND_UP
     price = (intent.limit_price / rules.tick_size).to_integral_value(
         rounding=price_rounding

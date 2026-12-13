@@ -26,12 +26,15 @@ from perpatrader.infrastructure.db.models import (
 
 
 class SqlAlchemyMarketDataRepository:
+    """Store normalized market updates and serve live or point-in-time reads."""
+
     _INSERT_BATCH_SIZE = 1_000
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
     async def store(self, batch: MarketEvidenceBatch) -> None:
+        """Persist one REST collection idempotently, then commit it for preparation."""
         completed = [candle for candle in batch.candles if candle.is_final]
         forming = [candle for candle in batch.candles if not candle.is_final]
         await self._insert_candles(MarketCandle, batch, completed)
@@ -95,6 +98,7 @@ class SqlAlchemyMarketDataRepository:
         await self.session.commit()
 
     async def store_live(self, update: LiveMarketUpdate) -> None:
+        """Persist one queued WebSocket observation without revising frozen evidence."""
         if update.candle is not None:
             candle = update.candle
             model = MarketCandle if candle.is_final else FormingCandleObservation
@@ -157,6 +161,7 @@ class SqlAlchemyMarketDataRepository:
         await self.session.commit()
 
     async def latest_quote(self, *, symbol: str, network: str) -> LiveMarketQuote | None:
+        """Return the newest non-future context for UI and approval-time reads."""
         row = await self.session.scalar(
             select(PerpMarketSnapshot)
             .where(
@@ -221,6 +226,7 @@ class SqlAlchemyMarketDataRepository:
     async def load_as_of(
         self, *, symbol: str, network: str, as_of: AwareDatetime
     ) -> PointInTimeMarketData:
+        """Load only data legitimately available at the run clock for preparation."""
         context = await self.session.scalar(
             select(PerpMarketSnapshot)
             .where(

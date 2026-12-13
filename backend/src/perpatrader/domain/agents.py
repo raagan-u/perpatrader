@@ -39,6 +39,8 @@ class DebateCase(DomainModel):
 
 
 class PipelineDecision(DomainModel):
+    """Judge output persisted as the run's analysis outcome before proposal handling."""
+
     outcome: AnalysisOutcome
     confidence: int = Field(ge=0, le=100)
     summary: str = Field(min_length=1, max_length=1_500)

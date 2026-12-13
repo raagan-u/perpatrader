@@ -60,11 +60,14 @@ PAPER_RULES = VenueRules(
 
 
 class SqlAlchemyExecutionStore:
+    """Implement the PAPER ledger behind approval, Desk, reduction, and kill APIs."""
+
     def __init__(self, session: AsyncSession, *, model_profile: str) -> None:
         self.session = session
         self.model_profile = model_profile
 
     async def load_candidate(self, run_id: UUID, actor_id: str) -> ExecutionCandidate | None:
+        """Load the pending intent with newest market and paper-account risk context."""
         run = await self.session.get(AnalysisRun, run_id)
         if run is None or run.status != "AWAITING_APPROVAL":
             return None
@@ -106,6 +109,7 @@ class SqlAlchemyExecutionStore:
         command: ApprovalCommand,
         actor_id: str,
     ) -> ApprovalResult:
+        """Persist a terminal trader rejection without invoking gate or venue logic."""
         run = await self._locked_run(run_id)
         approval = ApprovalRecord(
             run_id=run_id,
@@ -146,6 +150,7 @@ class SqlAlchemyExecutionStore:
         gate: GateDecision,
         actor_id: str,
     ) -> ApprovalResult:
+        """Persist approval/gate and simulate an auditable PAPER entry lifecycle."""
         run = await self._locked_run(run_id)
         if intent.intent_id != candidate.intent.intent_id:
             self.session.add(_intent_record(run_id, intent))
@@ -346,6 +351,7 @@ class SqlAlchemyExecutionStore:
         )
 
     async def desk(self, actor_id: str, *, model_profile: str) -> DeskSnapshot:
+        """Refresh marks and stops, then return the ledger consumed by Desk."""
         account = await self._account(actor_id, refresh=False)
         await self._refresh_positions(actor_id, account)
         positions = (
@@ -417,6 +423,7 @@ class SqlAlchemyExecutionStore:
     async def load_reduction_candidate(
         self, actor_id: str, symbol: str
     ) -> ReductionCandidate | None:
+        """Return the position and entry identity needed to build a safe PAPER exit."""
         position = await self.session.scalar(
             select(PaperPositionRecord)
             .where(
@@ -473,6 +480,7 @@ class SqlAlchemyExecutionStore:
         gate: GateDecision,
         actor_id: str,
     ) -> ReductionResult:
+        """Apply a gated PAPER close and resize or cancel its protective stop."""
         position = await self.session.scalar(
             select(PaperPositionRecord)
             .where(
@@ -636,6 +644,7 @@ class SqlAlchemyExecutionStore:
         )
 
     async def reconcile(self, actor_id: str) -> ReconciliationResult:
+        """Report paper positions without protection and protection without positions."""
         positions = (
             await self.session.scalars(
                 select(PaperPositionRecord).where(PaperPositionRecord.actor_id == actor_id)
@@ -752,6 +761,7 @@ class SqlAlchemyExecutionStore:
         active: bool,
         flatten_positions: bool = False,
     ) -> DeskSnapshot:
+        """Block entries, cancel increases, optionally flatten, and return fresh Desk state."""
         account = await self._account(actor_id, refresh=False)
         await self._refresh_positions(actor_id, account)
         account.kill_switch_active = active

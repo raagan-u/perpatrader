@@ -22,6 +22,7 @@ from perpatrader.infrastructure.db.models import (
 
 
 class SqlAlchemyRunPreparationWriter:
+    """Atomically freeze run evidence, readiness, features, event, and audit."""
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
@@ -35,6 +36,7 @@ class SqlAlchemyRunPreparationWriter:
         volatility: VolatilityFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot:
+        """Called by preparation; return the durable snapshot shown by the Run UI."""
         run_record = await self.session.get(AnalysisRun, run.id, with_for_update=True)
         if run_record is None:
             raise LookupError(f"run {run.id} disappeared during preparation")

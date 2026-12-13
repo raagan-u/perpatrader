@@ -60,6 +60,7 @@ class HyperliquidMarketSource:
         return self._info
 
     async def collect(self, symbol: str) -> MarketEvidenceBatch:
+        """Called by collection; return one normalized REST evidence batch."""
         symbol = symbol.upper()
         requested_at = self._clock()
         if requested_at.tzinfo is None:

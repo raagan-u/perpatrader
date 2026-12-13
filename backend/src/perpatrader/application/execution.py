@@ -186,6 +186,7 @@ class ExecutionStore(Protocol):
 
 
 class ApprovalExecutionService:
+    """Turn trader actions into gated PAPER or TESTNET execution-store calls."""
     def __init__(self, store: ExecutionStore, *, network: Network = Network.PAPER) -> None:
         self.store = store
         if network is Network.MAINNET:
@@ -196,6 +197,7 @@ class ApprovalExecutionService:
     async def decide(
         self, run_id: UUID, command: ApprovalCommand, *, actor_id: str
     ) -> ApprovalResult | None:
+        """Reject directly, or resize down and gate the newest execution candidate."""
         candidate = await self.store.load_candidate(run_id, actor_id)
         if candidate is None:
             return None
@@ -259,6 +261,7 @@ class ApprovalExecutionService:
         *,
         actor_id: str,
     ) -> ReductionResult | None:
+        """Build and gate a fresh reduce-only intent for the requested position fraction."""
         candidate = await self.store.load_reduction_candidate(actor_id, symbol.upper())
         if candidate is None:
             return None

@@ -48,6 +48,7 @@ async def live_market_status(
     request: Request,
     _principal: ReadPrincipal,
 ) -> LiveFeedStatus:
+    """Return in-process WebSocket health for the authenticated app shell."""
     feed = request.app.state.live_market_feed
     if feed is not None:
         return cast(LiveFeedStatus, feed.status())
@@ -72,6 +73,7 @@ async def latest_market_quote(
     _principal: ReadPrincipal,
     reader: LiveMarketReaderDependency,
 ) -> LiveMarketQuote:
+    """Return the newest persisted context polled by the visible Run screen."""
     quote = await reader.latest_quote(symbol=symbol, network="MAINNET")
     if quote is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Live quote unavailable")
@@ -88,6 +90,7 @@ async def collect_market_evidence(
     _principal: CollectPrincipal,
     service: MarketServiceDependency,
 ) -> MarketCollectionResponse:
+    """Backfill and persist evidence before the frontend creates a run clock."""
     batch = await service.collect(symbol)
     best_bid = batch.order_book.bids[0].price if batch.order_book.bids else None
     best_ask = batch.order_book.asks[0].price if batch.order_book.asks else None

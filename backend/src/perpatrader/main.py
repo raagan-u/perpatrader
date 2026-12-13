@@ -38,6 +38,7 @@ class HealthResponse(BaseModel):
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Compose runtime adapters; ASGI servers and tests call this to obtain the API."""
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
 

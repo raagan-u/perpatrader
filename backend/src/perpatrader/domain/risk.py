@@ -78,6 +78,7 @@ class RiskGate:
     def evaluate(
         self, *, intent: OrderIntent, context: RiskContext, limits: RiskLimits
     ) -> GateDecision:
+        """Execution calls this immediately before venue work and persists all checks."""
         market_age = (
             ensure_utc(context.as_of) - ensure_utc(context.market_available_at)
         ).total_seconds()

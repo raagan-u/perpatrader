@@ -59,6 +59,7 @@ async def create_run(
     service: RunServiceDependency,
     request: Request,
 ) -> RunSnapshot:
+    """Freeze run identity, clock, networks, and configuration for later stages."""
     settings = request.app.state.settings
     return await service.create(
         CreateRunCommand(
@@ -94,6 +95,7 @@ async def prepare_run(
     principal: CreatePrincipal,
     service: PrepareRunServiceDependency,
 ) -> RunPreparationSnapshot:
+    """Freeze eligible evidence and return readiness plus deterministic features."""
     prepared = await service.prepare(run_id, actor_id=principal.actor_id)
     if prepared is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
@@ -116,6 +118,7 @@ async def analyze_run(
     principal: CreatePrincipal,
     service: AgentPipelineServiceDependency,
 ) -> PipelineSnapshot:
+    """Run the bounded pipeline for an evidence-ready run and return its proposal."""
     try:
         result = await service.execute(run_id, actor_id=principal.actor_id)
     except ValueError as exc:
@@ -132,6 +135,7 @@ async def decide_approval(
     principal: ApprovePrincipal,
     service: ExecutionServiceDependency,
 ) -> ApprovalResult:
+    """Record the trader decision and, when approved, gate then execute it."""
     try:
         result = await service.decide(run_id, body, actor_id=principal.actor_id)
     except ValueError as exc:
@@ -153,6 +157,7 @@ async def stream_run_events(
     last_event_id: Annotated[int | None, Header(alias="Last-Event-ID", ge=0)] = None,
     follow: bool = True,
 ) -> StreamingResponse:
+    """Replay durable run events after a cursor and optionally follow new ones."""
     if await service.get(run_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 

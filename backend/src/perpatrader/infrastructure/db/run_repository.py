@@ -9,10 +9,12 @@ from perpatrader.infrastructure.db.models import AnalysisRun, AuditEvent, RunEve
 
 
 class SqlAlchemyRunRepository:
+    """Persist run summaries and the durable events consumed by SSE and History."""
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
     async def create(self, command: CreateRunCommand) -> RunSnapshot:
+        """Create the run, initial event, and audit row in one transaction."""
         run = AnalysisRun(
             id=uuid4(),
             symbol=command.symbol,
@@ -63,6 +65,7 @@ class SqlAlchemyRunRepository:
     async def list_events(
         self, run_id: UUID, *, after_id: int, limit: int
     ) -> tuple[RunEventSnapshot, ...]:
+        """Return ordered events after the SSE/history cursor."""
         statement = (
             select(RunEvent)
             .where(RunEvent.run_id == run_id, RunEvent.id > after_id)

@@ -28,6 +28,7 @@ async def authenticated_principal(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> Principal:
+    """Authenticate the bootstrap bearer and return its server-owned capabilities."""
     expected = request.app.state.settings.trader_api_token
     if (
         credentials is None
@@ -53,6 +54,7 @@ async def authenticated_principal(
 
 
 def require_capability(capability: Capability) -> Callable[..., Awaitable[Principal]]:
+    """Build a FastAPI dependency that returns the principal or rejects the route."""
     async def dependency(
         principal: Annotated[Principal, Depends(authenticated_principal)],
     ) -> Principal:

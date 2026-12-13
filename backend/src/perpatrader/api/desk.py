@@ -37,6 +37,7 @@ async def get_desk(
     service: ExecutionServiceDependency,
     request: Request,
 ) -> DeskSnapshot:
+    """Return the selected venue ledger after its refresh or reconciliation work."""
     return await service.store.desk(
         principal.actor_id, model_profile=request.app.state.settings.model_profile
     )
@@ -48,6 +49,7 @@ async def set_kill_switch(
     principal: KillPrincipal,
     service: ExecutionServiceDependency,
 ) -> DeskSnapshot:
+    """Block or re-arm exposure, optionally flattening through reduce-only orders."""
     return await service.store.set_kill_switch(
         principal.actor_id,
         active=body.active,
@@ -62,6 +64,7 @@ async def reduce_position(
     principal: TradePrincipal,
     service: ExecutionServiceDependency,
 ) -> ReductionResult:
+    """Create, gate, and execute a trader-confirmed reduce-only position intent."""
     result = await service.reduce_position(symbol, body, actor_id=principal.actor_id)
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Position not found")
@@ -73,4 +76,5 @@ async def reconcile_paper_desk(
     principal: ReadPrincipal,
     service: ExecutionServiceDependency,
 ) -> ReconciliationResult:
+    """Compare durable execution state with the active PAPER or TESTNET venue."""
     return await service.store.reconcile(principal.actor_id)

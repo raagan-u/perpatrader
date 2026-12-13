@@ -14,6 +14,8 @@ class AccountStateSource(Protocol):
 
 
 class PaperSizingAccountCapacitySource:
+    """Return local paper values consumed by deterministic sizing."""
+
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
@@ -31,6 +33,8 @@ class PaperSizingAccountCapacitySource:
 
 
 class HyperliquidSizingAccountCapacitySource:
+    """Return live TESTNET capacity without exposing raw account state."""
+
     def __init__(self, gateway: AccountStateSource) -> None:
         self.gateway = gateway
 

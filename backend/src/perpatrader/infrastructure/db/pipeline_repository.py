@@ -32,6 +32,7 @@ from perpatrader.infrastructure.db.models import (
 
 
 class SqlAlchemyPipelineStore:
+    """Bridge frozen run data to the pipeline and persist its terminal output."""
     def __init__(
         self,
         session: AsyncSession,
@@ -41,6 +42,7 @@ class SqlAlchemyPipelineStore:
         self.account_capacity = account_capacity
 
     async def load_inputs(self, run_id: UUID, actor_id: str) -> PipelineInputs:
+        """Return frozen evidence/features plus current sizing capacity to the pipeline."""
         evidence = (
             await self.session.scalars(
                 select(EvidenceItem)
@@ -92,6 +94,7 @@ class SqlAlchemyPipelineStore:
         artifacts: tuple[AgentArtifact, ...],
         actor_id: str,
     ) -> PipelineSnapshot:
+        """Commit validated artifacts, decision, optional intent, event, and audit."""
         run = await self.session.get(AnalysisRun, run_id, with_for_update=True)
         if run is None:
             raise LookupError(str(run_id))
@@ -214,6 +217,7 @@ class SqlAlchemyPipelineStore:
         budget: PipelineBudgetUsage,
         artifacts: tuple[AgentArtifact, ...],
     ) -> None:
+        """Preserve completed work and record correct pre- or post-Judge failure state."""
         run = await self.session.get(AnalysisRun, run_id, with_for_update=True)
         if run is None:
             return

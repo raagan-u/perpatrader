@@ -49,6 +49,8 @@ class SdkLiveMarketClient:
 
 
 class HyperliquidLiveMarketFeed:
+    """Maintain one resilient public stream and hand updates to persistence."""
+
     CHANNELS = ("activeAssetCtx", "l2Book", "candle")
 
     def __init__(
@@ -95,6 +97,7 @@ class HyperliquidLiveMarketFeed:
         self._stop.set()
 
     def status(self) -> LiveFeedStatus:
+        """Return the health snapshot exposed by the market-status route."""
         return LiveFeedStatus(
             state=self._state,
             symbols=self.symbols,
@@ -109,6 +112,7 @@ class HyperliquidLiveMarketFeed:
         )
 
     async def run(self) -> None:
+        """Started by FastAPI lifespan; reconnect until the process requests stop."""
         backoff = self.initial_backoff_seconds
         while not self._stop.is_set():
             client: LiveMarketClient | None = None
@@ -236,6 +240,7 @@ def parse_live_message(
     received_at: datetime,
     network: str = "MAINNET",
 ) -> LiveMarketUpdate | None:
+    """Convert an SDK callback into one typed observation or ignore it."""
     channel = str(message.get("channel", ""))
     data = message.get("data")
     if not isinstance(data, dict):

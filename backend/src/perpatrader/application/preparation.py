@@ -44,6 +44,7 @@ class RunPreparationWriter(Protocol):
 
 
 class PrepareRunService:
+    """Freeze point-in-time evidence and code features before any model is called."""
     def __init__(
         self,
         runs: RunRepository,
@@ -57,6 +58,7 @@ class PrepareRunService:
         self.readiness_policy = readiness_policy or DecisionReadinessPolicy()
 
     async def prepare(self, run_id: UUID, *, actor_id: str) -> RunPreparationSnapshot | None:
+        """Called by the prepare route; persist readiness or a fail-closed NO_DECISION."""
         run = await self.runs.get(run_id)
         if run is None:
             return None
