@@ -5,9 +5,12 @@ from perpatrader.domain.features import (
     CrowdingDirection,
     CrowdingLabel,
     CrowdingStatus,
+    VolatilityStatus,
+    calculate_atr_feature,
     calculate_crowding_score,
+    calculate_sizing_plan,
 )
-from perpatrader.domain.market import FundingObservation, PerpContextObservation
+from perpatrader.domain.market import CandleObservation, FundingObservation, PerpContextObservation
 
 AS_OF = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
 
@@ -80,6 +83,55 @@ def test_midrank_prevents_tied_baseline_values_from_looking_extreme() -> None:
     assert feature.label is CrowdingLabel.NORMAL
 
 
+def test_atr_uses_only_complete_utc_hour_groups() -> None:
+    candles = tuple(_atr_candle(index) for index in range(60))
+
+    feature = calculate_atr_feature(candles)
+
+    assert feature.status is VolatilityStatus.AVAILABLE
+    assert feature.completed_bars == 15
+    assert feature.atr == Decimal("200")
+    assert len(feature.source_ids) == 60
+
+
+def test_atr_reports_insufficient_history_instead_of_guessing() -> None:
+    feature = calculate_atr_feature(tuple(_atr_candle(index) for index in range(52)))
+
+    assert feature.status is VolatilityStatus.INSUFFICIENT_HISTORY
+    assert feature.atr is None
+
+
+def test_sizing_caps_notional_and_builds_two_r_long_geometry() -> None:
+    plan = calculate_sizing_plan(
+        direction="LONG",
+        entry_price=Decimal("100000"),
+        equity=Decimal("100000"),
+        atr=Decimal("200"),
+        hourly_funding_rate=Decimal("0.00001"),
+    )
+
+    assert plan.risk_budget == Decimal("500.000")
+    assert plan.stop_distance == Decimal("300.0")
+    assert plan.cost_rate == Decimal("0.00144")
+    assert plan.notional == Decimal("5000.00")
+    assert plan.stop_loss == Decimal("99700.0")
+    assert plan.take_profit == Decimal("100600.0")
+
+
+def test_sizing_short_geometry_and_cost_floor_are_deterministic() -> None:
+    plan = calculate_sizing_plan(
+        direction="SHORT",
+        entry_price=Decimal("100"),
+        equity=Decimal("1000"),
+        atr=Decimal("0.01"),
+        hourly_funding_rate=Decimal("0.001"),
+    )
+
+    assert plan.stop_distance == Decimal("2.52000")
+    assert plan.stop_loss == Decimal("102.52000")
+    assert plan.take_profit == Decimal("94.96000")
+
+
 def _funding_history(*, current: Decimal, ordinary: Decimal) -> tuple[FundingObservation, ...]:
     rows = []
     for index in range(720):
@@ -117,4 +169,24 @@ def _context(
         funding_rate=funding,
         open_interest=oi,
         day_notional_volume=Decimal("100000000"),
+    )
+
+
+def _atr_candle(index: int) -> CandleObservation:
+    open_time = AS_OF - timedelta(hours=15) + timedelta(minutes=15 * index)
+    return CandleObservation(
+        source_id=f"atr-{index}",
+        symbol="BTC",
+        interval="15m",
+        open_time=open_time,
+        close_time=open_time + timedelta(minutes=15),
+        available_at=open_time + timedelta(minutes=15),
+        ingested_at=AS_OF,
+        open=Decimal("100000"),
+        high=Decimal("100100"),
+        low=Decimal("99900"),
+        close=Decimal("100000"),
+        volume=Decimal("1"),
+        trade_count=1,
+        is_final=True,
     )

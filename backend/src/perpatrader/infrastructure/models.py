@@ -3,6 +3,7 @@ from time import monotonic
 from typing import Any, cast
 
 import httpx
+from pydantic import ValidationError
 
 from perpatrader.application.model_provider import ModelCall, OutputT
 
@@ -10,11 +11,20 @@ from perpatrader.application.model_provider import ModelCall, OutputT
 class OpenRouterStructuredProvider:
     """Small OpenRouter boundary using strict JSON Schema plus local validation."""
 
-    def __init__(self, *, api_key: str, model: str, base_url: str, timeout_seconds: float) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        base_url: str,
+        timeout_seconds: float,
+        role_models: dict[str, str] | None = None,
+    ) -> None:
         self.api_key = api_key
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.role_models = role_models or {}
 
     async def generate(
         self,
@@ -26,38 +36,70 @@ class OpenRouterStructuredProvider:
     ) -> ModelCall[OutputT]:
         started = monotonic()
         schema = output_type.model_json_schema()
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(input_payload, separators=(",", ":"))},
+        ]
+        selected_model = self.role_models.get(stage, self.model)
         body = {
-            "model": self.model,
+            "model": selected_model,
             "temperature": 0,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": json.dumps(input_payload, separators=(",", ":"))},
-            ],
+            "messages": messages,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": stage.lower(), "strict": True, "schema": schema},
             },
             "provider": {"require_parameters": True},
         }
+        total_input_tokens = 0
+        total_output_tokens = 0
+        total_cost = 0.0
+        last_validation_error: ValidationError | None = None
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-            response = await client.post(
-                f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json=body,
-            )
-            response.raise_for_status()
-        payload = cast(dict[str, Any], response.json())
-        content = payload["choices"][0]["message"]["content"]
-        output = output_type.model_validate_json(content)
-        usage = payload.get("usage", {})
-        return ModelCall(
-            output=output,
-            model=str(payload.get("model", self.model)),
-            latency_ms=int((monotonic() - started) * 1_000),
-            input_tokens=int(usage.get("prompt_tokens", 0)),
-            output_tokens=int(usage.get("completion_tokens", 0)),
-            cost_usd=str(usage.get("cost", "0")),
-        )
+            for attempt in range(1, 3):
+                response = await client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    json=body,
+                )
+                response.raise_for_status()
+                payload = cast(dict[str, Any], response.json())
+                content = payload["choices"][0]["message"]["content"]
+                usage = payload.get("usage", {})
+                total_input_tokens += int(usage.get("prompt_tokens", 0))
+                total_output_tokens += int(usage.get("completion_tokens", 0))
+                total_cost += float(usage.get("cost", 0) or 0)
+                try:
+                    output = output_type.model_validate_json(content)
+                except ValidationError as exc:
+                    last_validation_error = exc
+                    if attempt == 2:
+                        raise
+                    messages.extend(
+                        (
+                            {"role": "assistant", "content": content},
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Repair only the JSON to satisfy the schema. "
+                                    "Validation errors: "
+                                    f"{exc.errors(include_url=False)}"
+                                ),
+                            },
+                        )
+                    )
+                    continue
+                return ModelCall(
+                    output=output,
+                    model=str(payload.get("model", selected_model)),
+                    latency_ms=int((monotonic() - started) * 1_000),
+                    input_tokens=total_input_tokens,
+                    output_tokens=total_output_tokens,
+                    cost_usd=str(total_cost),
+                    attempts=attempt,
+                )
+        assert last_validation_error is not None
+        raise last_validation_error
 
 
 class DemoStructuredProvider:
@@ -119,6 +161,21 @@ class DemoStructuredProvider:
                 ),
                 "evidence_ids": evidence_ids,
                 "no_trade_reason": None,
+                "unresolved_disagreements": ["Demo agents disagree on reversal timing."],
+                "invalidation_conditions": ["Price reaches the deterministic stop."],
+            }
+        if stage in {"RISK_ADVOCATE", "RISK_SKEPTIC"}:
+            skeptic = stage == "RISK_SKEPTIC"
+            return {
+                "role": stage,
+                "verdict": "OBJECT" if skeptic else "SUPPORT",
+                "risk_score": 58 if skeptic else 35,
+                "maximum_notional": "4000" if skeptic else None,
+                "summary": "Crowding and reversal timing can invalidate the proposal."
+                if skeptic
+                else "The deterministic stop and bounded loss budget support the proposal.",
+                "conditions": ["Keep the venue-hosted stop active."],
+                "evidence_ids": evidence_ids,
             }
         if stage == "PORTFOLIO_MANAGER":
             requested = str(payload.get("requested_notional", "1000"))
@@ -126,5 +183,6 @@ class DemoStructuredProvider:
                 "action": "APPROVE",
                 "approved_notional": requested,
                 "rationale": "Candidate size is within the desk's conservative paper limit.",
+                "conditions": ["Risk gate and human approval remain mandatory."],
             }
         raise ValueError(f"unsupported demo stage: {stage}")

@@ -7,7 +7,12 @@ import pytest
 from perpatrader.application.preparation import PrepareRunService, RunPreparationSnapshot
 from perpatrader.application.runs import RunSnapshot
 from perpatrader.domain.decisions import NoDecisionReason, ReadinessReport
-from perpatrader.domain.features import CrowdingFeature, CrowdingStatus
+from perpatrader.domain.features import (
+    CrowdingFeature,
+    CrowdingStatus,
+    VolatilityFeature,
+    VolatilityStatus,
+)
 from perpatrader.domain.market import (
     BookLevel,
     CandleObservation,
@@ -49,6 +54,7 @@ class CapturingWriter:
         market: PointInTimeMarketData,
         readiness: ReadinessReport,
         crowding: CrowdingFeature | None,
+        volatility: VolatilityFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot:
         del market, actor_id
@@ -59,6 +65,7 @@ class CapturingWriter:
             status="EVIDENCE_READY" if readiness.ready else "NO_DECISION",
             readiness=readiness,
             crowding=crowding,
+            volatility=volatility,
             evidence_ids=(),
         )
 
@@ -76,6 +83,7 @@ async def test_prepare_run_accepts_fresh_critical_evidence() -> None:
     assert prepared.readiness.ready is True
     assert prepared.crowding is not None
     assert prepared.crowding.status is CrowdingStatus.INSUFFICIENT_FUNDING_HISTORY
+    assert prepared.volatility.status is VolatilityStatus.AVAILABLE
 
 
 @pytest.mark.asyncio

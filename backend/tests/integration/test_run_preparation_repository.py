@@ -11,6 +11,8 @@ from perpatrader.domain.features import (
     CrowdingDirection,
     CrowdingFeature,
     CrowdingStatus,
+    VolatilityFeature,
+    VolatilityStatus,
 )
 from perpatrader.domain.market import (
     BookLevel,
@@ -69,12 +71,14 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
             writer = SqlAlchemyRunPreparationWriter(session)
             market = _market(now)
             crowding = _crowding()
+            volatility = _volatility()
 
             first = await writer.persist(
                 run=run,
                 market=market,
                 readiness=readiness,
                 crowding=crowding,
+                volatility=volatility,
                 actor_id="preparation-test",
             )
             second = await writer.persist(
@@ -82,6 +86,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
                 market=market,
                 readiness=readiness,
                 crowding=crowding,
+                volatility=volatility,
                 actor_id="preparation-test",
             )
 
@@ -89,7 +94,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
             assert first.evidence_ids == second.evidence_ids
             assert await _count(session, EvidenceItem, run.id) == 2
             assert await _count(session, ReadinessCheckRecord, run.id) == 1
-            assert await _count(session, RunFeatureRecord, run.id) == 1
+            assert await _count(session, RunFeatureRecord, run.id) == 2
     finally:
         if run_id is not None:
             async with database.session_factory() as cleanup:
@@ -156,4 +161,16 @@ def _crowding() -> CrowdingFeature:
         current_funding=Decimal("0.00001"),
         current_open_interest=Decimal("100"),
         current_context_source_id="test:context",
+    )
+
+
+def _volatility() -> VolatilityFeature:
+    return VolatilityFeature(
+        version="atr-volatility-v1",
+        status=VolatilityStatus.AVAILABLE,
+        period=14,
+        interval="1h",
+        atr=Decimal("200"),
+        completed_bars=15,
+        source_ids=("test:candle",),
     )

@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from perpatrader.application.execution import ApprovalExecutionService
 from perpatrader.application.market_data import CollectMarketEvidenceService
-from perpatrader.application.pipeline import AgentPipelineService
+from perpatrader.application.pipeline import AgentPipelineService, PipelineBudgetConfig
 from perpatrader.application.preparation import PrepareRunService
 from perpatrader.application.runs import RunService
 from perpatrader.infrastructure.db.execution_repository import SqlAlchemyExecutionStore
@@ -51,6 +51,11 @@ def get_agent_pipeline_service(
         SqlAlchemyRunRepository(session),
         SqlAlchemyPipelineStore(session),
         request.app.state.model_provider,
+        PipelineBudgetConfig(
+            maximum_calls=request.app.state.settings.model_maximum_calls,
+            maximum_tokens=request.app.state.settings.model_maximum_tokens,
+            maximum_cost_usd=request.app.state.settings.model_maximum_cost_usd,
+        ),
     )
 
 

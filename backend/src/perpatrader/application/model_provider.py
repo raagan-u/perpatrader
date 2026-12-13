@@ -15,6 +15,7 @@ class ModelCall(Generic[OutputT]):  # noqa: UP046 - exported TypeVar is shared b
         input_tokens: int = 0,
         output_tokens: int = 0,
         cost_usd: str = "0",
+        attempts: int = 1,
     ) -> None:
         self.output = output
         self.model = model
@@ -22,6 +23,7 @@ class ModelCall(Generic[OutputT]):  # noqa: UP046 - exported TypeVar is shared b
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
         self.cost_usd = cost_usd
+        self.attempts = attempts
 
 
 class StructuredModelProvider(Protocol):

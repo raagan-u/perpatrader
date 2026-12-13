@@ -69,6 +69,17 @@ Preparation only selects records with `available_at <= as_of`. It persists the e
 Without `OPENROUTER_API_KEY`, analysis uses a visibly labelled deterministic demo provider so the
 workflow remains reviewable offline. Set the key and `OPENROUTER_MODEL` to use strict JSON-schema
 outputs through OpenRouter; every response is still validated and persisted before it can advance.
+`OPENROUTER_ROLE_MODELS` optionally maps exact agent role names to different models. Invalid schema
+output receives one bounded JSON-only repair attempt; both attempts count toward the configured
+call, token and USD budget.
+
+The research path runs three analysts concurrently, opposing Bull/Bear cases, a Judge, a
+code-generated typed intent, two opposing risk reviews and a Portfolio Manager. The Trader's size is
+not chosen by a model: completed 15-minute candles produce ATR(14) on complete UTC hourly bars, then
+code applies a 0.5% equity loss budget, a 1.5× ATR/cost-floor stop, a 2R target and a $5,000 proposal
+cap. A reviewer or Portfolio Manager may only reduce that proposal. `NO_TRADE` exits successfully
+before sizing; failures before the Judge become `NO_DECISION`, while failures afterward preserve the
+Judge's market outcome and mark only the proposal as failed.
 
 The approval endpoint accepts `APPROVE` or `REJECT`; an optional lower `notional` creates a new
 immutable intent revision. Approval is not execution authority by itself: every approved revision

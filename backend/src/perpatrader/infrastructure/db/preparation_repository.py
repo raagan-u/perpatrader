@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from perpatrader.application.preparation import RunPreparationSnapshot
 from perpatrader.application.runs import RunSnapshot
 from perpatrader.domain.decisions import AnalysisOutcome, ReadinessReport
-from perpatrader.domain.features import CrowdingFeature
+from perpatrader.domain.features import CrowdingFeature, VolatilityFeature
 from perpatrader.domain.market import PointInTimeMarketData
 from perpatrader.infrastructure.db.models import (
     AnalysisRun,
@@ -32,6 +32,7 @@ class SqlAlchemyRunPreparationWriter:
         market: PointInTimeMarketData,
         readiness: ReadinessReport,
         crowding: CrowdingFeature | None,
+        volatility: VolatilityFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot:
         run_record = await self.session.get(AnalysisRun, run.id, with_for_update=True)
@@ -78,6 +79,24 @@ class SqlAlchemyRunPreparationWriter:
                 )
             )
 
+        volatility_statement = insert(RunFeatureRecord).values(
+            id=_stable_id(run.id, "feature", volatility.version),
+            run_id=run.id,
+            name="atr_volatility",
+            version=volatility.version,
+            status=volatility.status.value,
+            value=volatility.model_dump(mode="json"),
+        )
+        await self.session.execute(
+            volatility_statement.on_conflict_do_update(
+                constraint="uq_run_features_run_name_version",
+                set_={
+                    "status": volatility.status.value,
+                    "value": volatility.model_dump(mode="json"),
+                },
+            )
+        )
+
         if readiness.ready:
             run_record.status = "EVIDENCE_READY"
             run_record.analysis_outcome = None
@@ -93,6 +112,7 @@ class SqlAlchemyRunPreparationWriter:
             "status": run_record.status,
             "readiness": readiness.model_dump(mode="json"),
             "crowding_status": crowding.status.value if crowding else None,
+            "volatility_status": volatility.status.value,
             "evidence_ids": [str(item.id) for item in evidence],
         }
         self.session.add_all(
@@ -114,6 +134,7 @@ class SqlAlchemyRunPreparationWriter:
             status=run_record.status,
             readiness=readiness,
             crowding=crowding,
+            volatility=volatility,
             evidence_ids=tuple(item.id for item in evidence),
         )
 
