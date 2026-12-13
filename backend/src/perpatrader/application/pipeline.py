@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, TypeVar
@@ -27,12 +28,17 @@ from perpatrader.observability import log_event
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
 logger = logging.getLogger(__name__)
+LONG_DECIMAL = re.compile(r"^-?\d+\.\d{7,}$")
 
 
 def _compact_model_context(value: object) -> object:
     """Remove repetitive provenance arrays while preserving persisted audit evidence."""
     if isinstance(value, list | tuple):
         return [_compact_model_context(item) for item in value]
+    if isinstance(value, Decimal):
+        return _plain_decimal(value)
+    if isinstance(value, str) and LONG_DECIMAL.fullmatch(value):
+        return _plain_decimal(Decimal(value))
     if not isinstance(value, dict):
         return value
     return {
@@ -40,6 +46,13 @@ def _compact_model_context(value: object) -> object:
         for key, item in value.items()
         if key not in {"source_ids", "funding_source_ids"}
     }
+
+
+def _plain_decimal(value: Decimal) -> str:
+    rendered = format(value, "f")
+    if "." in rendered:
+        rendered = rendered.rstrip("0").rstrip(".")
+    return rendered or "0"
 
 
 class PipelineBudgetConfig(DomainModel):
@@ -228,7 +241,7 @@ class AgentPipelineService:
                     "Judge the bull and bear cases using only cited evidence. Return LONG, SHORT, "
                     "or NO_TRADE. NO_TRADE means evidence is sufficient but no cost-adjusted edge "
                     "exists. Never use NO_DECISION; application code owns data and pipeline "
-                    "failures."
+                    "failures. Keep raw evidence IDs in the evidence_ids field, not the prose."
                 ),
                 input_payload={
                     **common,
@@ -311,7 +324,8 @@ class AgentPipelineService:
                     role=AgentRole.PORTFOLIO_MANAGER,
                     system_prompt=(
                         "Approve, resize downward, or reject the candidate. Consider both opposing "
-                        "risk reviews. You may never enlarge the deterministic candidate notional."
+                        "risk reviews. You may never enlarge the deterministic candidate notional. "
+                        "Keep raw evidence IDs out of the prose rationale."
                     ),
                     input_payload={
                         **review_payload,
@@ -393,7 +407,8 @@ class AgentPipelineService:
             role=role,
             system_prompt=(
                 f"You are the {role.value}. Analyze only supplied point-in-time evidence. "
-                "Do not recalculate deterministic features. Cite evidence IDs for every conclusion."
+                "Do not recalculate deterministic features. Support every conclusion from the "
+                "evidence, but keep raw evidence IDs in the evidence_ids field, not the prose."
             ),
             input_payload=payload,
             evidence_ids=evidence_ids,
@@ -414,9 +429,9 @@ class AgentPipelineService:
             DebateCase,
             role=role,
             system_prompt=(
-                f"You are the {role.value}. Build the strongest cited case for your side and "
-                "include "
-                "one direct rebuttal to the opposition. Do not invent facts or perform sizing."
+                f"You are the {role.value}. Build the strongest evidence-grounded case for your "
+                "side and include one direct rebuttal to the opposition. Do not invent facts or "
+                "perform sizing. Keep raw evidence IDs in the evidence_ids field, not the prose."
             ),
             input_payload=payload,
             evidence_ids=evidence_ids,
@@ -444,7 +459,7 @@ class AgentPipelineService:
             system_prompt=(
                 f"You are the {role.value}; {posture}. Review the code-sized intent using only "
                 "cited evidence. You may object or recommend a lower maximum notional, never a "
-                "larger one."
+                "larger one. Keep raw evidence IDs in the evidence_ids field, not the prose."
             ),
             input_payload=payload,
             evidence_ids=evidence_ids,

@@ -238,12 +238,14 @@ async def test_pipeline_compacts_repetitive_provenance_before_model_calls() -> N
                 "evidence": {
                     "COMPLETED_CANDLES": {
                         "count": 500,
+                        "latest_close": "47954.000000000000000000",
                         "source_ids": [f"candle-{index}" for index in range(500)],
                     }
                 },
                 "features": {
                     "crowding_score": {
-                        "score": 80,
+                        "score": Decimal("80.000000000000000000"),
+                        "funding_rate": "0.000010979000000000",
                         "funding_source_ids": [f"funding-{index}" for index in range(500)],
                     }
                 },
@@ -256,8 +258,8 @@ async def test_pipeline_compacts_repetitive_provenance_before_model_calls() -> N
     await service.execute(run.id, actor_id="trader")
 
     first = provider.inputs[0]
-    assert first["evidence"] == {"COMPLETED_CANDLES": {"count": 500}}
-    assert first["features"] == {"crowding_score": {"score": 80}}
+    assert first["evidence"] == {"COMPLETED_CANDLES": {"count": 500, "latest_close": "47954"}}
+    assert first["features"] == {"crowding_score": {"score": "80", "funding_rate": "0.000010979"}}
 
 
 @pytest.mark.asyncio

@@ -200,7 +200,7 @@ function OutcomeCard({
       {busy && <div className="mt-3 h-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Analysis in progress"><div className="animate-indeterminate h-full w-1/4 rounded-full bg-accent" /></div>}
       <p className="mt-2 text-[#d6d7dc]">
         {pipeline
-          ? pipeline.decision.summary
+          ? humaniseReportText(pipeline.decision.summary, pipeline.decision.evidence_ids)
           : notReady
             ? `${title(preparation.readiness.no_decision_reason ?? "Not ready")}. ${failedCritical.map((check) => `${title(check.name)}: ${title(check.reason)}`).join("; ")} No intent was created and this run is not counted as a win or a loss.`
             : phase}
@@ -368,10 +368,11 @@ function ApprovalTicket({
           <dt>Crowding</dt><dd className="m-0 text-right font-bold">{crowding ? `${crowding.score ?? "—"} · ${title(crowding.label ?? crowding.status)}` : "Not available"}</dd>
         </dl>
         <div className="space-y-0.5 border-t border-canvas/35 pt-2 text-xs">
-          <div><b>Thesis:</b> {intent.thesis}</div>
-          <div><b>Invalid if:</b> {intent.invalidation_condition}</div>
-          {pipeline.risk_reviews.map((risk) => <div key={risk.role}><b>{title(risk.role)} · {risk.verdict.toLowerCase()}:</b> {risk.summary}{risk.maximum_notional ? ` · cap ${money(risk.maximum_notional)}` : ""}</div>)}
-          {review && <div><b>PM {review.action.toLowerCase()}:</b> {review.rationale}</div>}
+          <div><b>Thesis:</b> {humaniseReportText(intent.thesis, pipeline.decision.evidence_ids)}</div>
+          <div><b>Invalid if:</b> {humaniseReportText(intent.invalidation_condition, pipeline.decision.evidence_ids)}</div>
+          {pipeline.risk_reviews.map((risk) => <div key={risk.role}><b>{title(risk.role)} · {risk.verdict.toLowerCase()}:</b> {humaniseReportText(risk.summary, risk.evidence_ids)}{risk.maximum_notional ? ` · cap ${money(risk.maximum_notional)}` : ""}</div>)}
+          {review && <div><b>PM {review.action.toLowerCase()}:</b> {humaniseReportText(review.rationale)}</div>}
+          {pipeline.decision.evidence_ids.length > 0 && <EvidenceReferences ids={pipeline.decision.evidence_ids} />}
         </div>
         <button
           className="flex min-h-12 items-center justify-between gap-2.5 rounded-xl border-[1.5px] border-canvas bg-transparent px-3.5 py-1 text-left font-bold disabled:opacity-60"
@@ -612,7 +613,8 @@ function AgentGroup({ heading, roles, artifacts, expandable = false }: { heading
               <details className="animate-fade-up stagger min-w-[150px] flex-1 rounded-[10px] bg-panel-soft px-3 py-2 transition-colors open:bg-[#2b2c33]" style={{ "--i": roles.indexOf(role) } as React.CSSProperties} key={role}>
                 <summary className="font-bold">{head}</summary>
                 <p className="mt-1.5 mb-1 text-ink-soft">{summary}</p>
-                <div className="text-xs text-muted">{evidence.length > 0 && `${evidence.join(", ")} · `}{meta}</div>
+                <div className="text-xs text-muted">{meta}</div>
+                {evidence.length > 0 && <EvidenceReferences ids={evidence} />}
               </details>
             );
           }
@@ -638,7 +640,12 @@ function DebateTab({ artifacts, pipeline }: { artifacts: Map<string, Artifact>; 
         <Case artifact={bull} side="BULL" />
         <Case artifact={bear} side="BEAR" />
       </div>
-      {pipeline && <p className="mt-2.5"><b>Judge:</b> {pipeline.decision.summary}</p>}
+      {pipeline && (
+        <div className="mt-2.5">
+          <p><b>Judge:</b> {humaniseReportText(pipeline.decision.summary, pipeline.decision.evidence_ids)}</p>
+          {pipeline.decision.evidence_ids.length > 0 && <EvidenceReferences ids={pipeline.decision.evidence_ids} />}
+        </div>
+      )}
     </>
   );
 }
@@ -646,13 +653,15 @@ function DebateTab({ artifacts, pipeline }: { artifacts: Map<string, Artifact>; 
 function Case({ artifact, side }: { artifact?: Artifact; side: "BULL" | "BEAR" }) {
   const bull = side === "BULL";
   const output = artifact?.output ?? {};
+  const references = artifact ? evidenceIds(artifact) : [];
   return (
     <article className={`animate-fade-up min-w-[240px] flex-1 rounded-xl border px-3 py-2.5 ${bull ? "border-[#2f5a47]" : "border-[#5a3a38]"}`}>
       <div className={`font-bold ${bull ? "text-positive" : "text-negative"}`}>
         {bull ? "↗ Bull" : "↘ Bear"} · {typeof output.strength === "number" ? output.strength : "—"}
       </div>
-      <p className="my-1">{typeof output.thesis === "string" ? output.thesis : "Waiting"}</p>
-      {typeof output.rebuttal === "string" && <div className="text-ink-soft"><b>Rebuttal:</b> {output.rebuttal}</div>}
+      <p className="my-1">{typeof output.thesis === "string" ? humaniseReportText(output.thesis, references) : "Waiting"}</p>
+      {typeof output.rebuttal === "string" && <div className="text-ink-soft"><b>Rebuttal:</b> {humaniseReportText(output.rebuttal, references)}</div>}
+      {references.length > 0 && <EvidenceReferences ids={references} />}
     </article>
   );
 }
@@ -668,7 +677,7 @@ function summarise(artifact?: Artifact) {
   if (!artifact) return "";
   for (const key of ["summary", "thesis", "rationale"]) {
     const value = artifact.output[key];
-    if (typeof value === "string") return value;
+    if (typeof value === "string") return humaniseReportText(value, evidenceIds(artifact));
   }
   return "";
 }
@@ -676,6 +685,30 @@ function summarise(artifact?: Artifact) {
 function evidenceIds(artifact: Artifact) {
   const ids = artifact.output.evidence_ids;
   return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+}
+
+function EvidenceReferences({ ids }: { ids: string[] }) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-1 text-xs text-muted" aria-label="Evidence references">
+      {ids.map((id, index) => <span className="rounded bg-canvas/60 px-1.5 py-0.5" title={id} key={id}>E{index + 1} · {shortId(id)}</span>)}
+    </div>
+  );
+}
+
+function humaniseReportText(value: string, evidence: string[] = []) {
+  let rendered = value;
+  evidence.forEach((id, index) => {
+    rendered = rendered.replaceAll(id, `E${index + 1}`);
+  });
+  return rendered.replace(/-?\d+\.\d{7,}/g, (match) => formatReportNumber(match));
+}
+
+function formatReportNumber(value: string) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return value;
+  const magnitude = Math.abs(number);
+  const maximumFractionDigits = magnitude >= 1000 ? 2 : magnitude >= 1 ? 4 : 8;
+  return number.toLocaleString("en-US", { maximumFractionDigits, useGrouping: magnitude >= 1000 });
 }
 
 function truncate(value: string, length: number) {
