@@ -31,3 +31,16 @@ def test_blank_compose_testnet_values_do_not_break_paper() -> None:
         hyperliquid_testnet_account_address="",
     )
     assert settings.execution_network == "PAPER"
+
+
+def test_model_generation_limits_are_bounded_and_reasoning_is_configurable() -> None:
+    settings = Settings(
+        model_maximum_output_tokens=1_500,
+        openrouter_reasoning_effort="",
+    )
+
+    assert settings.model_maximum_output_tokens == 1_500
+    assert settings.openrouter_reasoning_effort is None
+
+    with pytest.raises(ValidationError):
+        Settings(model_maximum_output_tokens=100)

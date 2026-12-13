@@ -1,11 +1,45 @@
 import json
+import logging
 from time import monotonic
 from typing import Any, cast
 
 import httpx
 from pydantic import ValidationError
 
-from perpatrader.application.model_provider import ModelCall, OutputT
+from perpatrader.application.model_provider import ModelCall, ModelProviderRequestError, OutputT
+
+logger = logging.getLogger(__name__)
+
+
+def _strict_json_schema(value: object) -> object:
+    """Normalize Pydantic JSON Schema for strict structured-output providers."""
+    if isinstance(value, list):
+        return [_strict_json_schema(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    normalized = {key: _strict_json_schema(item) for key, item in value.items()}
+    properties = normalized.get("properties")
+    if isinstance(properties, dict):
+        normalized["required"] = list(properties)
+        normalized["additionalProperties"] = False
+    return normalized
+
+
+def _provider_error_detail(response: httpx.Response) -> str:
+    """Extract a bounded provider message while excluding headers and request content."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return "OpenRouter rejected the model request"
+    if not isinstance(payload, dict):
+        return "OpenRouter rejected the model request"
+    error = payload.get("error")
+    if isinstance(error, dict):
+        message = error.get("message")
+        if isinstance(message, str):
+            return message[:500]
+    return "OpenRouter rejected the model request"
 
 
 class OpenRouterStructuredProvider:
@@ -18,12 +52,16 @@ class OpenRouterStructuredProvider:
         model: str,
         base_url: str,
         timeout_seconds: float,
+        max_output_tokens: int = 2_000,
+        reasoning_effort: str | None = "low",
         role_models: dict[str, str] | None = None,
     ) -> None:
         self.api_key = api_key
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.max_output_tokens = max_output_tokens
+        self.reasoning_effort = reasoning_effort
         self.role_models = role_models or {}
 
     async def generate(
@@ -35,7 +73,7 @@ class OpenRouterStructuredProvider:
         input_payload: dict[str, object],
     ) -> ModelCall[OutputT]:
         started = monotonic()
-        schema = output_type.model_json_schema()
+        schema = _strict_json_schema(output_type.model_json_schema())
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": json.dumps(input_payload, separators=(",", ":"))},
@@ -44,6 +82,7 @@ class OpenRouterStructuredProvider:
         body = {
             "model": selected_model,
             "temperature": 0,
+            "max_tokens": self.max_output_tokens,
             "messages": messages,
             "response_format": {
                 "type": "json_schema",
@@ -51,6 +90,8 @@ class OpenRouterStructuredProvider:
             },
             "provider": {"require_parameters": True},
         }
+        if self.reasoning_effort is not None:
+            body["reasoning"] = {"effort": self.reasoning_effort, "exclude": True}
         total_input_tokens = 0
         total_output_tokens = 0
         total_cost = 0.0
@@ -62,13 +103,49 @@ class OpenRouterStructuredProvider:
                     headers={"Authorization": f"Bearer {self.api_key}"},
                     json=body,
                 )
-                response.raise_for_status()
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    detail = _provider_error_detail(response)
+                    logger.warning(
+                        "openrouter_request_rejected",
+                        extra={
+                            "event": "openrouter_request_rejected",
+                            "stage": stage,
+                            "model": selected_model,
+                            "provider_status": response.status_code,
+                            "provider_detail": detail,
+                        },
+                    )
+                    raise ModelProviderRequestError(
+                        status_code=response.status_code,
+                        detail=detail,
+                    ) from exc
                 payload = cast(dict[str, Any], response.json())
                 content = payload["choices"][0]["message"]["content"]
                 usage = payload.get("usage", {})
                 total_input_tokens += int(usage.get("prompt_tokens", 0))
                 total_output_tokens += int(usage.get("completion_tokens", 0))
                 total_cost += float(usage.get("cost", 0) or 0)
+                completion_details = usage.get("completion_tokens_details", {})
+                reasoning_tokens = (
+                    int(completion_details.get("reasoning_tokens", 0))
+                    if isinstance(completion_details, dict)
+                    else 0
+                )
+                logger.info(
+                    "openrouter_call_completed",
+                    extra={
+                        "event": "openrouter_call_completed",
+                        "stage": stage,
+                        "model": str(payload.get("model", selected_model)),
+                        "attempt": attempt,
+                        "input_tokens": int(usage.get("prompt_tokens", 0)),
+                        "output_tokens": int(usage.get("completion_tokens", 0)),
+                        "reasoning_tokens": reasoning_tokens,
+                        "max_output_tokens": self.max_output_tokens,
+                    },
+                )
                 try:
                     output = output_type.model_validate_json(content)
                 except ValidationError as exc:

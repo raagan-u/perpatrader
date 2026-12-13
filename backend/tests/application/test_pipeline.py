@@ -133,6 +133,27 @@ class NoTradeProvider(DemoStructuredProvider):
         )
 
 
+class ContextCapturingProvider(DemoStructuredProvider):
+    def __init__(self) -> None:
+        self.inputs: list[dict[str, object]] = []
+
+    async def generate(
+        self,
+        output_type: type[Any],
+        *,
+        stage: str,
+        system_prompt: str,
+        input_payload: dict[str, object],
+    ) -> ModelCall[Any]:
+        self.inputs.append(input_payload)
+        return await super().generate(
+            output_type,
+            stage=stage,
+            system_prompt=system_prompt,
+            input_payload=input_payload,
+        )
+
+
 @pytest.mark.asyncio
 async def test_directional_pipeline_sizes_in_code_and_runs_opposing_risk_reviews() -> None:
     run = _run()
@@ -201,6 +222,42 @@ async def test_no_trade_exits_before_trader_risk_and_portfolio_manager() -> None
     assert result.portfolio_review is None
     assert result.budget.calls_used == 6
     assert result.decision.no_trade_reason == "No cost-adjusted edge."
+
+
+@pytest.mark.asyncio
+async def test_pipeline_compacts_repetitive_provenance_before_model_calls() -> None:
+    run = _run()
+    store = CapturingStore()
+    provider = ContextCapturingProvider()
+    original_load = store.load_inputs
+
+    async def load_inputs(run_id: UUID, actor_id: str) -> PipelineInputs:
+        inputs = await original_load(run_id, actor_id)
+        return inputs.model_copy(
+            update={
+                "evidence": {
+                    "COMPLETED_CANDLES": {
+                        "count": 500,
+                        "source_ids": [f"candle-{index}" for index in range(500)],
+                    }
+                },
+                "features": {
+                    "crowding_score": {
+                        "score": 80,
+                        "funding_source_ids": [f"funding-{index}" for index in range(500)],
+                    }
+                },
+            }
+        )
+
+    store.load_inputs = load_inputs  # type: ignore[method-assign]
+    service = AgentPipelineService(FakeRuns(run), store, provider)
+
+    await service.execute(run.id, actor_id="trader")
+
+    first = provider.inputs[0]
+    assert first["evidence"] == {"COMPLETED_CANDLES": {"count": 500}}
+    assert first["features"] == {"crowding_score": {"score": 80}}
 
 
 @pytest.mark.asyncio

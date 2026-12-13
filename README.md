@@ -114,7 +114,10 @@ workflow remains reviewable offline. Set the key and `OPENROUTER_MODEL` to use s
 outputs through OpenRouter; every response is still validated and persisted before it can advance.
 `OPENROUTER_ROLE_MODELS` optionally maps exact agent role names to different models. Invalid schema
 output receives one bounded JSON-only repair attempt; both attempts count toward the configured
-call, token and USD budget.
+call, token and USD budget. Each call is capped by `MODEL_MAXIMUM_OUTPUT_TOKENS` (2,000 by default),
+and `OPENROUTER_REASONING_EFFORT=low` keeps concise typed stages from spending their allowance on
+unnecessary reasoning. Repetitive provenance arrays remain in the audit store but are omitted from
+model prompts.
 
 The research path runs three analysts concurrently, opposing Bull/Bear cases, a Judge, a
 code-generated typed intent, two opposing risk reviews and a Portfolio Manager. The Trader's size is

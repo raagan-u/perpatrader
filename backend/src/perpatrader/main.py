@@ -126,6 +126,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             model=resolved_settings.openrouter_model,
             base_url=resolved_settings.openrouter_base_url,
             timeout_seconds=resolved_settings.model_timeout_seconds,
+            max_output_tokens=resolved_settings.model_maximum_output_tokens,
+            reasoning_effort=resolved_settings.openrouter_reasoning_effort,
             role_models=resolved_settings.openrouter_role_models,
         )
         if resolved_settings.openrouter_api_key

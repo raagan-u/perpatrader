@@ -5,7 +5,9 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from perpatrader.api.dependencies import get_run_service
+from perpatrader.api.dependencies import get_agent_pipeline_service, get_run_service
+from perpatrader.application.model_provider import ModelProviderRequestError
+from perpatrader.application.pipeline import PipelineBudgetExceeded
 from perpatrader.application.runs import (
     CreateRunCommand,
     RunEventSnapshot,
@@ -133,3 +135,60 @@ async def test_sse_replays_durable_events_after_cursor() -> None:
     assert stream.headers["content-type"].startswith("text/event-stream")
     assert "id: 1\nevent: RUN_CREATED\n" in stream.text
     assert replay_after_event.text == ""
+
+
+@pytest.mark.asyncio
+async def test_analyze_maps_provider_rejection_without_losing_cors_headers() -> None:
+    application, _repository = build_test_app()
+
+    class RejectingPipeline:
+        async def execute(self, _run_id: UUID, *, actor_id: str) -> None:
+            del actor_id
+            raise ModelProviderRequestError(status_code=400, detail="Invalid strict schema")
+
+    application.dependency_overrides[get_agent_pipeline_service] = lambda: RejectingPipeline()
+    headers = {
+        "Authorization": f"Bearer {TOKEN}",
+        "Origin": "http://localhost:3000",
+    }
+    async with AsyncClient(
+        transport=ASGITransport(app=application), base_url="http://test"
+    ) as client:
+        response = await client.post(f"/api/v1/runs/{uuid4()}/analyze", headers=headers)
+
+    assert response.status_code == 502
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert response.json()["detail"] == {
+        "message": "The configured model provider rejected the analysis request.",
+        "provider_status": 400,
+        "provider_detail": "Invalid strict schema",
+    }
+
+
+@pytest.mark.asyncio
+async def test_analyze_reports_persisted_budget_exhaustion_without_server_error() -> None:
+    application, _repository = build_test_app()
+
+    class ExhaustedPipeline:
+        async def execute(self, _run_id: UUID, *, actor_id: str) -> None:
+            del actor_id
+            raise PipelineBudgetExceeded("model token budget exhausted")
+
+    application.dependency_overrides[get_agent_pipeline_service] = lambda: ExhaustedPipeline()
+    run_id = uuid4()
+    headers = {
+        "Authorization": f"Bearer {TOKEN}",
+        "Origin": "http://localhost:3000",
+    }
+    async with AsyncClient(
+        transport=ASGITransport(app=application), base_url="http://test"
+    ) as client:
+        response = await client.post(f"/api/v1/runs/{run_id}/analyze", headers=headers)
+
+    assert response.status_code == 409
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert response.json()["detail"] == {
+        "message": "The analysis stopped at its configured model budget.",
+        "code": "ANALYSIS_BUDGET_EXHAUSTED",
+        "run_id": str(run_id),
+    }

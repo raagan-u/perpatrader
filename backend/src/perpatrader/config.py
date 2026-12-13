@@ -1,5 +1,6 @@
 from decimal import Decimal
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,7 +20,9 @@ class Settings(BaseSettings):
     openrouter_model: str = "openai/gpt-4o-mini"
     openrouter_role_models: dict[str, str] = Field(default_factory=dict)
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = "low"
     model_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    model_maximum_output_tokens: int = Field(default=2_000, ge=256, le=32_768)
     model_maximum_calls: int = Field(default=10, ge=1, le=30)
     model_maximum_tokens: int = Field(default=100_000, ge=1)
     model_maximum_cost_usd: Decimal = Field(default=Decimal("1.00"), ge=0)
@@ -37,6 +40,7 @@ class Settings(BaseSettings):
     @field_validator(
         "hyperliquid_testnet_private_key",
         "hyperliquid_testnet_account_address",
+        "openrouter_reasoning_effort",
         mode="before",
     )
     @classmethod

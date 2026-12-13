@@ -21,7 +21,12 @@ from perpatrader.application.execution import (
     ApprovalExecutionService,
     ApprovalResult,
 )
-from perpatrader.application.pipeline import AgentPipelineService, PipelineSnapshot
+from perpatrader.application.model_provider import ModelProviderRequestError
+from perpatrader.application.pipeline import (
+    AgentPipelineService,
+    PipelineBudgetExceeded,
+    PipelineSnapshot,
+)
 from perpatrader.application.preparation import PrepareRunService, RunPreparationSnapshot
 from perpatrader.application.runs import CreateRunCommand, RunEventSnapshot, RunService, RunSnapshot
 from perpatrader.domain.common import DomainModel
@@ -121,6 +126,24 @@ async def analyze_run(
     """Run the bounded pipeline for an evidence-ready run and return its proposal."""
     try:
         result = await service.execute(run_id, actor_id=principal.actor_id)
+    except ModelProviderRequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "message": "The configured model provider rejected the analysis request.",
+                "provider_status": exc.status_code,
+                "provider_detail": exc.detail,
+            },
+        ) from exc
+    except PipelineBudgetExceeded as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "The analysis stopped at its configured model budget.",
+                "code": "ANALYSIS_BUDGET_EXHAUSTED",
+                "run_id": str(run_id),
+            },
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if result is None:

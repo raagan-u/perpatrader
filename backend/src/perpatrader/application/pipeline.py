@@ -29,6 +29,19 @@ OutputT = TypeVar("OutputT", bound=BaseModel)
 logger = logging.getLogger(__name__)
 
 
+def _compact_model_context(value: object) -> object:
+    """Remove repetitive provenance arrays while preserving persisted audit evidence."""
+    if isinstance(value, list | tuple):
+        return [_compact_model_context(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: _compact_model_context(item)
+        for key, item in value.items()
+        if key not in {"source_ids", "funding_source_ids"}
+    }
+
+
 class PipelineBudgetConfig(DomainModel):
     maximum_calls: int = Field(default=10, ge=1, le=30)
     maximum_tokens: int = Field(default=100_000, ge=1)
@@ -133,6 +146,7 @@ class _Budget:
 
 class AgentPipelineService:
     """Orchestrate bounded agents, deterministic sizing, and durable proposal output."""
+
     def __init__(
         self,
         runs: RunRepository,
@@ -158,8 +172,8 @@ class AgentPipelineService:
             "symbol": run.symbol,
             "as_of": run.as_of.isoformat(),
             "evidence_ids": list(inputs.evidence_ids),
-            "evidence": inputs.evidence,
-            "features": inputs.features,
+            "evidence": _compact_model_context(inputs.evidence),
+            "features": _compact_model_context(inputs.features),
             "deterministic_bias": inputs.direction.value,
             "direction": inputs.direction.value,
             "trader_brief": run.trader_brief,

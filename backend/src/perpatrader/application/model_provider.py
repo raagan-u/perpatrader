@@ -26,6 +26,15 @@ class ModelCall(Generic[OutputT]):  # noqa: UP046 - exported TypeVar is shared b
         self.attempts = attempts
 
 
+class ModelProviderRequestError(RuntimeError):
+    """Report an upstream model-provider rejection without exposing request secrets."""
+
+    def __init__(self, *, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
 class StructuredModelProvider(Protocol):
     async def generate(
         self,

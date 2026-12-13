@@ -1,9 +1,12 @@
 import json
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import ValidationError
 
-from perpatrader.domain.agents import PipelineDecision
+from perpatrader.application.model_provider import ModelProviderRequestError
+from perpatrader.domain.agents import AnalystReport, PipelineDecision, PortfolioReview, RiskReview
 from perpatrader.infrastructure.models import OpenRouterStructuredProvider
 
 
@@ -77,8 +80,87 @@ async def test_openrouter_repairs_invalid_schema_once_and_accounts_for_both_call
     assert call.output_tokens == 10
     assert float(call.cost_usd) == pytest.approx(0.03)
     assert len(client.requests) == 2
+    assert client.requests[0]["max_tokens"] == 2_000
+    assert client.requests[0]["reasoning"] == {"effort": "low", "exclude": True}
     repair_message = client.requests[1]["messages"][-1]["content"]
     assert "Validation errors" in repair_message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "output_type",
+    [AnalystReport, PipelineDecision, RiskReview, PortfolioReview],
+)
+async def test_openrouter_sends_every_property_as_required_in_strict_schema(
+    monkeypatch: pytest.MonkeyPatch,
+    output_type: type[Any],
+) -> None:
+    client = FakeClient(
+        [
+            _response("{}", prompt_tokens=0, completion_tokens=0, cost=0),
+            _response("{}", prompt_tokens=0, completion_tokens=0, cost=0),
+        ]
+    )
+    monkeypatch.setattr(
+        "perpatrader.infrastructure.models.httpx.AsyncClient", lambda **_kwargs: client
+    )
+    provider = OpenRouterStructuredProvider(
+        api_key="test-key",
+        model="test/model",
+        base_url="https://openrouter.test/api/v1",
+        timeout_seconds=1,
+    )
+
+    with pytest.raises(ValidationError):
+        await provider.generate(
+            output_type,
+            stage="TEST_STAGE",
+            system_prompt="Return the schema.",
+            input_payload={},
+        )
+
+    schema = client.requests[0]["response_format"]["json_schema"]["schema"]
+    assert schema["required"] == list(schema["properties"])
+    assert schema["additionalProperties"] is False
+
+
+@pytest.mark.asyncio
+async def test_openrouter_wraps_rejection_with_safe_provider_detail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = httpx.Request("POST", "https://openrouter.test/api/v1/chat/completions")
+    response = httpx.Response(
+        400,
+        request=request,
+        json={"error": {"message": "Invalid strict schema", "metadata": {"raw": "x"}}},
+    )
+
+    class RejectingClient(FakeClient):
+        async def post(self, _url: str, **kwargs: Any) -> httpx.Response:
+            self.requests.append(kwargs["json"])
+            return response
+
+    client = RejectingClient([])
+    monkeypatch.setattr(
+        "perpatrader.infrastructure.models.httpx.AsyncClient", lambda **_kwargs: client
+    )
+    provider = OpenRouterStructuredProvider(
+        api_key="test-key",
+        model="test/model",
+        base_url="https://openrouter.test/api/v1",
+        timeout_seconds=1,
+    )
+
+    with pytest.raises(ModelProviderRequestError) as captured:
+        await provider.generate(
+            PipelineDecision,
+            stage="JUDGE",
+            system_prompt="Return the schema.",
+            input_payload={},
+        )
+
+    assert captured.value.status_code == 400
+    assert captured.value.detail == "Invalid strict schema"
 
 
 def _response(
