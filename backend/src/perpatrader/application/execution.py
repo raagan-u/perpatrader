@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -9,6 +10,9 @@ from pydantic import Field
 from perpatrader.domain.common import DomainModel
 from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
 from perpatrader.domain.risk import GateDecision, Network, RiskContext, RiskGate, RiskLimits
+from perpatrader.observability import log_event
+
+logger = logging.getLogger(__name__)
 
 
 class ApprovalAction(StrEnum):
@@ -196,7 +200,16 @@ class ApprovalExecutionService:
         if candidate is None:
             return None
         if command.action is ApprovalAction.REJECT:
-            return await self.store.reject(run_id, candidate, command, actor_id)
+            result = await self.store.reject(run_id, candidate, command, actor_id)
+            log_event(
+                logger,
+                "approval_rejected",
+                run_id=str(run_id),
+                actor_id=actor_id,
+                network=self.network.value,
+                status=result.status,
+            )
+            return result
         intent = candidate.intent
         if command.notional is not None and command.notional != intent.notional:
             if command.notional > intent.notional:
@@ -226,7 +239,18 @@ class ApprovalExecutionService:
             ),
             limits=limits,
         )
-        return await self.store.execute(run_id, candidate, intent, command, gate, actor_id)
+        result = await self.store.execute(run_id, candidate, intent, command, gate, actor_id)
+        log_event(
+            logger,
+            "gate_decision_completed",
+            run_id=str(run_id),
+            order_id=str(result.order_id) if result.order_id is not None else None,
+            actor_id=actor_id,
+            network=self.network.value,
+            gate_passed=gate.passed,
+            status=result.status,
+        )
+        return result
 
     async def reduce_position(
         self,

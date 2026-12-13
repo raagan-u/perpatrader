@@ -56,6 +56,11 @@ Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify
 
 Run endpoints require `Authorization: Bearer $TRADER_API_TOKEN`; health remains public. The initial bearer represents the single authenticated trader and is translated into capabilities server-side. It is a development bootstrap, not the future viewer/trader/admin identity provider.
 
+Application logs are newline-delimited JSON. HTTP entries carry a request ID, pipeline entries carry
+the run ID, and order lifecycle entries carry run, order, client-order and venue-order IDs when
+available. Send `X-Request-ID` to preserve an upstream correlation ID or let the API create one.
+Set `LOG_LEVEL` to control application verbosity.
+
 ```bash
 curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
   -H "Content-Type: application/json" \

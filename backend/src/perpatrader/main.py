@@ -1,9 +1,13 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from time import monotonic
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
 
 from perpatrader.api.desk import router as desk_router
 from perpatrader.api.market import router as market_router
@@ -13,6 +17,15 @@ from perpatrader.infrastructure.db import Database
 from perpatrader.infrastructure.hyperliquid import HyperliquidMarketSource
 from perpatrader.infrastructure.hyperliquid_execution import HyperliquidTestnetGateway
 from perpatrader.infrastructure.models import DemoStructuredProvider, OpenRouterStructuredProvider
+from perpatrader.observability import (
+    bind_request_id,
+    configure_logging,
+    current_request_id,
+    log_event,
+    reset_request_id,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class HealthResponse(BaseModel):
@@ -22,6 +35,7 @@ class HealthResponse(BaseModel):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
+    configure_logging(resolved_settings.log_level)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -29,6 +43,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await application.state.database.dispose()
 
     application = FastAPI(title="Perp Trading Desk API", version="0.1.0", lifespan=lifespan)
+
+    @application.middleware("http")
+    async def request_logging(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        token = bind_request_id(request.headers.get("X-Request-ID"))
+        started = monotonic()
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = current_request_id() or ""
+            log_event(
+                logger,
+                "http_request_completed",
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                duration_ms=round((monotonic() - started) * 1_000, 3),
+            )
+            return response
+        except Exception:
+            logger.exception(
+                "http_request_failed",
+                extra={
+                    "event": "http_request_failed",
+                    "method": request.method,
+                    "path": request.url.path,
+                    "duration_ms": round((monotonic() - started) * 1_000, 3),
+                },
+            )
+            raise
+        finally:
+            reset_request_id(token)
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],

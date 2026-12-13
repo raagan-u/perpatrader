@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, TypeVar
@@ -22,8 +23,10 @@ from perpatrader.domain.common import DomainModel
 from perpatrader.domain.decisions import AnalysisOutcome, NoDecisionReason
 from perpatrader.domain.features import SizingConfig, SizingPlan, calculate_sizing_plan
 from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
+from perpatrader.observability import log_event
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
+logger = logging.getLogger(__name__)
 
 
 class PipelineBudgetConfig(DomainModel):
@@ -142,6 +145,7 @@ class AgentPipelineService:
         self.budget_config = budget_config or PipelineBudgetConfig()
 
     async def execute(self, run_id: UUID, *, actor_id: str) -> PipelineSnapshot | None:
+        log_event(logger, "pipeline_started", run_id=str(run_id), actor_id=actor_id)
         run = await self.runs.get(run_id)
         if run is None:
             return None
@@ -307,7 +311,7 @@ class AgentPipelineService:
                 )
 
             artifacts = tuple(self._artifact(role, call) for role, call in completed)
-            return await self.store.persist(
+            snapshot = await self.store.persist(
                 run_id=run_id,
                 decision=decision,
                 intent=intent,
@@ -318,6 +322,18 @@ class AgentPipelineService:
                 artifacts=artifacts,
                 actor_id=actor_id,
             )
+            log_event(
+                logger,
+                "pipeline_completed",
+                run_id=str(run_id),
+                actor_id=actor_id,
+                outcome=decision.outcome.value,
+                status=snapshot.status,
+                calls_used=snapshot.budget.calls_used,
+                tokens_used=snapshot.budget.tokens_used,
+                cost_used_usd=snapshot.budget.cost_used_usd,
+            )
+            return snapshot
         except Exception as exc:
             if decision is not None:
                 reason = None
@@ -336,6 +352,16 @@ class AgentPipelineService:
                 detail=type(exc).__name__,
                 budget=budget.snapshot(),
                 artifacts=tuple(self._artifact(role, call) for role, call in completed),
+            )
+            logger.exception(
+                "pipeline_failed",
+                extra={
+                    "event": "pipeline_failed",
+                    "run_id": str(run_id),
+                    "actor_id": actor_id,
+                    "failure_stage": failure_stage.value,
+                    "error_type": type(exc).__name__,
+                },
             )
             raise
 

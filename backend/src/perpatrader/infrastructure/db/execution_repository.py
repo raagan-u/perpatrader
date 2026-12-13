@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -49,9 +50,11 @@ from perpatrader.infrastructure.db.models import (
     PerpMarketSnapshot,
     RunEvent,
 )
+from perpatrader.observability import log_event
 
 STARTING_EQUITY = Decimal("100000")
 TAKER_FEE_RATE = Decimal("0.00035")
+logger = logging.getLogger(__name__)
 PAPER_RULES = VenueRules(
     tick_size=Decimal("0.1"), lot_size=Decimal("0.00001"), minimum_notional=Decimal("10")
 )
@@ -886,6 +889,17 @@ class SqlAlchemyExecutionStore:
                 payload={},
             )
         )
+        log_event(
+            logger,
+            "order_transition",
+            run_id=str(order.run_id),
+            order_id=str(order.id),
+            client_order_id=order.client_order_id,
+            network=order.network,
+            from_state=None,
+            to_state=OrderState.INTENT.value,
+            reason="intent_accepted",
+        )
 
     def _transition(
         self,
@@ -907,6 +921,18 @@ class SqlAlchemyExecutionStore:
                 reason=reason,
                 payload=payload or {},
             )
+        )
+        log_event(
+            logger,
+            "order_transition",
+            run_id=str(order.run_id),
+            order_id=str(order.id),
+            client_order_id=order.client_order_id,
+            venue_order_id=order.venue_order_id,
+            network=order.network,
+            from_state=current.value,
+            to_state=target.value,
+            reason=reason,
         )
 
     @staticmethod

@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_env: str = "development"
+    log_level: str = "INFO"
     database_url: str = "postgresql+asyncpg://perpatrader:perpatrader@localhost:5432/perpatrader"
     execution_network: str = "paper"
     model_profile: str = "demo"
