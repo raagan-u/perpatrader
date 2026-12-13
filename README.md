@@ -1,6 +1,6 @@
 # Perp Trading Desk
 
-An auditable multi-agent perpetuals trading desk for Hyperliquid. The first implementation target is a keyless paper-trading vertical slice; testnet and locked-mainnet adapters follow the same contracts.
+An auditable multi-agent perpetuals trading desk for Hyperliquid. Paper execution remains the keyless default; optional Hyperliquid testnet execution uses the official SDK. MAINNET execution is permanently locked.
 
 ## Bootstrap
 
@@ -19,6 +19,25 @@ make dev
 - API docs: <http://localhost:8000/docs>
 
 The default profile uses the paper network and needs no exchange or paid-model key. See `ARCHITECTURE.md` for the implementation contract and `DECISIONS.md` for the bounded trade-offs.
+
+### Hyperliquid testnet execution
+
+Testnet must be enabled explicitly and all wallet material must come from environment secrets:
+
+```bash
+export EXECUTION_NETWORK=TESTNET
+export HYPERLIQUID_TESTNET_PRIVATE_KEY=0x...       # trade-only API/agent wallet
+export HYPERLIQUID_TESTNET_ACCOUNT_ADDRESS=0x...  # funded testnet master account
+```
+
+Prepare the account before starting the API:
+
+1. Create or connect a wallet on Hyperliquid testnet and obtain test USDC.
+2. Create a dedicated API/agent wallet authorized only to trade for that account.
+3. Put the agent wallet private key in `HYPERLIQUID_TESTNET_PRIVATE_KEY`; put the master account address—not the agent address—in `HYPERLIQUID_TESTNET_ACCOUNT_ADDRESS`.
+4. Keep both values in the process secret store. Never commit them, place them in frontend configuration, or expose them to model prompts.
+
+The backend is pinned to the SDK's testnet URL and refuses startup if `EXECUTION_NETWORK=MAINNET`, if the network is unknown, if either testnet secret is absent, or if the private key belongs to the master account. API responses and the UI label live venue activity as **TESTNET · TEST FUNDS**.
 
 Sign in to the local web desk with the value of `TRADER_API_TOKEN` (the Compose default is
 `local-dev-trader-token`). From there a reviewer can run the complete evidence → agents → approval

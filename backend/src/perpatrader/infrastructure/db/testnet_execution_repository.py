@@ -225,7 +225,11 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             run.status = "SUBMITTED"
         payload = {
             "network": "TESTNET",
+            "status": run.status,
+            "gate": gate.model_dump(mode="json"),
+            "intent": intent.model_dump(mode="json"),
             "order_id": str(order.id),
+            "fill_id": str(fill_id) if fill_id else None,
             "venue_order_id": order.venue_order_id,
             "client_order_id": order.client_order_id,
         }
@@ -708,6 +712,17 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         order.filled_quantity = total
         order.average_fill_price = weighted / total
         self._transition(order, OrderState.FILLED, reason="testnet_reconciled_fill")
+        if order.purpose == "ENTRY":
+            protected = await self.session.scalar(
+                select(OrderRecord.id).where(
+                    OrderRecord.parent_order_id == order.id,
+                    OrderRecord.purpose == "STOP",
+                )
+            )
+            if protected is None:
+                intent_row = await self.session.get(OrderIntentRecord, order.intent_id)
+                if intent_row is not None:
+                    await self._place_protection(order, _intent(intent_row), total)
 
     async def _emergency_flatten(
         self, entry: OrderRecord, intent: OrderIntent, quantity: Decimal

@@ -28,6 +28,7 @@ export function RunScreen({
   onSizeChange,
   onStart,
   onDecide,
+  executionNetwork,
 }: {
   activeRun: Run | null;
   pipeline: Pipeline | null;
@@ -42,6 +43,7 @@ export function RunScreen({
   onSizeChange: (value: string) => void;
   onStart: () => void;
   onDecide: (action: "APPROVE" | "REJECT", reason?: string) => void;
+  executionNetwork: string;
 }) {
   const [tab, setTab] = useState<EvidenceTab>("evidence");
   const artifacts = useMemo(() => new Map(pipeline?.artifacts.map((artifact) => [artifact.role, artifact])), [pipeline]);
@@ -87,7 +89,7 @@ export function RunScreen({
         </div>
 
         {intent && pipeline ? (
-          <ApprovalTicket intent={intent} pipeline={pipeline} approval={approval} preparation={preparation} size={size} busy={busy} onSizeChange={onSizeChange} onDecide={onDecide} />
+          <ApprovalTicket intent={intent} pipeline={pipeline} approval={approval} preparation={preparation} size={size} busy={busy} onSizeChange={onSizeChange} onDecide={onDecide} executionNetwork={executionNetwork} />
         ) : (
           <section className="flex flex-col justify-center rounded-2xl bg-panel p-5" aria-label="Approval ticket">
             <h2 className="text-lg font-bold">Approval ticket</h2>
@@ -284,6 +286,7 @@ function ApprovalTicket({
   busy,
   onSizeChange,
   onDecide,
+  executionNetwork,
 }: {
   intent: Intent;
   pipeline: Pipeline;
@@ -293,6 +296,7 @@ function ApprovalTicket({
   busy: boolean;
   onSizeChange: (value: string) => void;
   onDecide: (action: "APPROVE" | "REJECT", reason?: string) => void;
+  executionNetwork: string;
 }) {
   const [step, setStep] = useState<TicketStep>("idle");
   const [draft, setDraft] = useState(Number(size));
@@ -319,7 +323,7 @@ function ApprovalTicket({
           <span className="rounded-full border border-canvas px-2.5 py-0.5 text-xs font-bold">REV {intent.revision} · {shortId(intent.intent_id)}</span>
         </div>
         <div>
-          <div className="font-bold">{isLong ? "↗ BUY / LONG" : "↘ SELL / SHORT"} {intent.symbol} · PAPER · rev {intent.revision}</div>
+          <div className="font-bold">{isLong ? "↗ BUY / LONG" : "↘ SELL / SHORT"} {intent.symbol} · {executionNetwork} · rev {intent.revision}</div>
           <div className="flex flex-wrap items-baseline gap-x-2.5">
             <span className="text-[34px] leading-tight font-bold"><AnimatedNumber value={notional} format={money} /></span>
             <span>≈ {quantity.toFixed(5)} {intent.symbol} · {intent.leverage}×</span>
@@ -371,7 +375,7 @@ function ApprovalTicket({
         )}
         {!done && step === "confirm" && (
           <Panel>
-            <b>Submit {isLong ? "BUY" : "SELL"} {money(notional)} {intent.symbol} to PAPER?</b>
+            <b>Submit {isLong ? "BUY" : "SELL"} {money(notional)} {intent.symbol} to {executionNetwork}?</b>
             <span className="text-[13px]">The risk gate runs again first. Approval does not guarantee a fill.</span>
             <PanelButton primary onClick={() => { setStep("idle"); onDecide("APPROVE"); }} disabled={busy}>Confirm approval</PanelButton>
             <PanelButton onClick={() => setStep("idle")}>Back</PanelButton>
@@ -396,7 +400,7 @@ function ApprovalTicket({
         )}
         {done && (
           <div className="animate-scale-in rounded-2xl bg-canvas p-4 text-ink" role="status">
-            <b>{filled ? "✓ Approved, filled on paper" : approval?.status === "REJECTED" ? "Proposal rejected" : `✕ ${title(approval?.status ?? "stopped")}`}</b>
+            <b>{filled ? `✓ Approved, filled on ${executionNetwork}` : approval?.status === "REJECTED" ? "Proposal rejected" : `✕ ${title(approval?.status ?? "stopped")}`}</b>
             <div className="mt-1 text-[13px]">{approval?.message}</div>
           </div>
         )}

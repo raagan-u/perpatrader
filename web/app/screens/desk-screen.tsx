@@ -60,7 +60,7 @@ export function DeskScreen({
       </div>
 
       {reconciliation && (
-        <InlineNotice title={reconciliation.healthy ? "Paper ledger reconciled" : "Reconciliation needs attention"} tone={reconciliation.healthy ? "success" : "danger"}>
+        <InlineNotice title={reconciliation.healthy ? `${desk.network} ledger reconciled` : `${desk.network} reconciliation needs attention`} tone={reconciliation.healthy ? "success" : "danger"}>
           {reconciliation.healthy
             ? `${reconciliation.checked_positions} positions and ${reconciliation.checked_open_orders} open orders agree with protection rules.`
             : reconciliation.differences.join(" · ")}
@@ -121,7 +121,7 @@ function PositionsTable({ positions, orders, busyAction, onReduce }: { positions
   return (
     <Card label="Positions" heading={`Positions · ${positions.length}`}>
       {positions.length === 0 ? (
-        <EmptyState title="No open positions" body="A filled, approved paper order will appear here with its reduce-only protection." />
+        <EmptyState title="No open positions" body="A filled, approved order will appear here with its reduce-only venue protection." />
       ) : (
         <table className="w-full min-w-[980px] border-separate border-spacing-0 text-[13px]">
           <thead>
@@ -225,7 +225,7 @@ function FillsTable({ desk, onOpenHistory }: { desk: Desk; onOpenHistory?: () =>
       aside={onOpenHistory && <button className="border-0 bg-transparent font-semibold text-accent hover:underline" onClick={onOpenHistory}>All history →</button>}
     >
       {desk.fills.length === 0 ? (
-        <EmptyState title="No fills yet" body="Approve a proposal through the deterministic gate to populate the paper execution ledger." />
+        <EmptyState title="No fills yet" body={`Approve a proposal through the deterministic gate to populate the ${desk.network} execution ledger.`} />
       ) : (
         <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13px]">
           <thead>
