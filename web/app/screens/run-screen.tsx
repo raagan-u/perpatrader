@@ -11,6 +11,7 @@ const debaters = ["BULL_RESEARCHER", "BEAR_RESEARCHER"];
 const proposers = ["JUDGE", "TRADER"];
 const riskReviewers = ["RISK_ADVOCATE", "RISK_SKEPTIC"];
 const portfolio = ["PORTFOLIO_MANAGER"];
+const postDecisionRoles = new Set(["TRADER", "RISK_ADVOCATE", "RISK_SKEPTIC", "PORTFOLIO_MANAGER"]);
 const agentTotal = analysts.length + debaters.length + proposers.length + riskReviewers.length + portfolio.length;
 
 type EvidenceTab = "evidence" | "agents" | "debate";
@@ -53,6 +54,10 @@ export function RunScreen({
   const artifacts = useMemo(() => new Map(pipeline?.artifacts.map((artifact) => [artifact.role, artifact])), [pipeline]);
   const intent = pipeline?.intent ?? null;
   const latency = pipeline ? pipeline.artifacts.reduce((sum, artifact) => sum + artifact.latency_ms, 0) / 1000 : null;
+  const noTradeComplete = pipeline?.decision.outcome === "NO_TRADE";
+  const agentProgress = noTradeComplete
+    ? `${pipeline.artifacts.length} run · ${agentTotal - pipeline.artifacts.length} skipped`
+    : `${pipeline?.artifacts.length ?? 0}/${agentTotal}`;
 
   return (
     <div className="flex flex-col gap-3">
@@ -108,13 +113,13 @@ export function RunScreen({
         <section aria-label="Evidence and agents" className="rounded-2xl bg-panel px-5 py-3.5 lg:col-span-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <TabButton active={tab === "evidence"} onClick={() => setTab("evidence")}>Evidence</TabButton>
-            <TabButton active={tab === "agents"} onClick={() => setTab("agents")}>Agents ({pipeline?.artifacts.length ?? 0}/{agentTotal})</TabButton>
+            <TabButton active={tab === "agents"} onClick={() => setTab("agents")}>Agents ({agentProgress})</TabButton>
             <TabButton active={tab === "debate"} onClick={() => setTab("debate")}>Bull vs Bear</TabButton>
             <ReadinessSummary preparation={preparation} />
           </div>
           <div className="mt-3 min-h-32" key={tab}>
             {tab === "evidence" && <EvidenceTabPanel market={market} preparation={preparation} />}
-            {tab === "agents" && <AgentsTab artifacts={artifacts} />}
+            {tab === "agents" && <AgentsTab artifacts={artifacts} noTradeComplete={noTradeComplete} />}
             {tab === "debate" && <DebateTab artifacts={artifacts} pipeline={pipeline} />}
           </div>
         </section>
@@ -580,32 +585,33 @@ function formatAge(seconds: number) {
   return `${Math.round(seconds / 3600)}h old`;
 }
 
-function AgentsTab({ artifacts }: { artifacts: Map<string, Artifact> }) {
+function AgentsTab({ artifacts, noTradeComplete }: { artifacts: Map<string, Artifact>; noTradeComplete: boolean }) {
   if (artifacts.size === 0) return <p className="text-muted">Agent reports appear here once the pipeline completes.</p>;
   return (
     <div className="flex flex-col gap-2.5">
-      <AgentGroup heading="Step 1 · three analysts in parallel (open for full report)" roles={analysts} artifacts={artifacts} expandable />
+      <AgentGroup heading="Step 1 · three analysts in parallel (open for full report)" roles={analysts} artifacts={artifacts} noTradeComplete={noTradeComplete} expandable />
       <div className="flex flex-wrap gap-x-5 gap-y-2.5">
-        <div className="flex-[2_1_300px]"><AgentGroup heading="Step 2 · debate in parallel" roles={debaters} artifacts={artifacts} /></div>
-        <div className="flex-[2_1_300px]"><AgentGroup heading="Step 3 · decide and size in code" roles={proposers} artifacts={artifacts} /></div>
+        <div className="flex-[2_1_300px]"><AgentGroup heading="Step 2 · debate in parallel" roles={debaters} artifacts={artifacts} noTradeComplete={noTradeComplete} /></div>
+        <div className="flex-[2_1_300px]"><AgentGroup heading="Step 3 · decide and size in code" roles={proposers} artifacts={artifacts} noTradeComplete={noTradeComplete} /></div>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-2.5">
-        <div className="flex-[2_1_360px]"><AgentGroup heading="Step 4 · opposing risk reviews in parallel" roles={riskReviewers} artifacts={artifacts} /></div>
-        <div className="flex-[1_1_220px]"><AgentGroup heading="Step 5 · portfolio verdict" roles={portfolio} artifacts={artifacts} /></div>
+        <div className="flex-[2_1_360px]"><AgentGroup heading="Step 4 · opposing risk reviews in parallel" roles={riskReviewers} artifacts={artifacts} noTradeComplete={noTradeComplete} /></div>
+        <div className="flex-[1_1_220px]"><AgentGroup heading="Step 5 · portfolio verdict" roles={portfolio} artifacts={artifacts} noTradeComplete={noTradeComplete} /></div>
       </div>
     </div>
   );
 }
 
-function AgentGroup({ heading, roles, artifacts, expandable = false }: { heading: string; roles: string[]; artifacts: Map<string, Artifact>; expandable?: boolean }) {
+function AgentGroup({ heading, roles, artifacts, noTradeComplete, expandable = false }: { heading: string; roles: string[]; artifacts: Map<string, Artifact>; noTradeComplete: boolean; expandable?: boolean }) {
   return (
     <div>
       <div className="mb-1 text-[12.5px] text-muted">{heading}</div>
       <div className="flex flex-wrap items-start gap-2">
         {roles.map((role) => {
           const artifact = artifacts.get(role);
-          const head = artifact ? `✓ ${title(role)}${headline(artifact)}` : `○ ${title(role)}`;
-          const meta = artifact ? `${artifact.latency_ms / 1000}s · ${artifact.model} · ${money(artifact.cost_usd, 4)}` : "Waiting";
+          const skipped = !artifact && noTradeComplete && postDecisionRoles.has(role);
+          const head = artifact ? `✓ ${title(role)}${headline(artifact)}` : `${skipped ? "⊘" : "○"} ${title(role)}`;
+          const meta = artifact ? `${artifact.latency_ms / 1000}s · ${artifact.model} · ${money(artifact.cost_usd, 4)}` : skipped ? "Skipped · no trade proposed" : "Waiting";
           const summary = summarise(artifact);
           if (expandable && artifact) {
             const evidence = evidenceIds(artifact);
