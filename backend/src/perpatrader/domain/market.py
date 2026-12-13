@@ -1,7 +1,8 @@
 from decimal import Decimal
+from enum import StrEnum
 from typing import Protocol
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, model_validator
 
 from perpatrader.domain.common import DomainModel
 
@@ -82,6 +83,51 @@ class MarketEvidenceBatch(DomainModel):
         return next((candle for candle in reversed(self.candles) if not candle.is_final), None)
 
 
+class LiveMarketUpdate(DomainModel):
+    source: str = "HYPERLIQUID"
+    network: str = "MAINNET"
+    channel: str
+    candle: CandleObservation | None = None
+    context: PerpContextObservation | None = None
+    order_book: OrderBookObservation | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_observation(self) -> "LiveMarketUpdate":
+        observations = (self.candle, self.context, self.order_book)
+        if sum(item is not None for item in observations) != 1:
+            raise ValueError("a live market update must contain exactly one observation")
+        return self
+
+    @property
+    def symbol(self) -> str:
+        observation = self.candle or self.context or self.order_book
+        if observation is None:  # pragma: no cover - model validation owns this invariant
+            raise RuntimeError("live update has no observation")
+        return observation.symbol
+
+
+class LiveFeedState(StrEnum):
+    DISABLED = "DISABLED"
+    CONNECTING = "CONNECTING"
+    LIVE = "LIVE"
+    RECONNECTING = "RECONNECTING"
+    STALE = "STALE"
+    STOPPED = "STOPPED"
+
+
+class LiveFeedStatus(DomainModel):
+    state: LiveFeedState
+    symbols: tuple[str, ...]
+    channels: tuple[str, ...]
+    started_at: AwareDatetime
+    last_message_at: AwareDatetime | None
+    last_message_by_symbol: dict[str, AwareDatetime | None]
+    reconnect_count: int = Field(ge=0)
+    dropped_messages: int = Field(ge=0)
+    stale_after_seconds: Decimal = Field(gt=0)
+    last_error: str | None
+
+
 class PointInTimeMarketData(DomainModel):
     source: str
     network: str
@@ -101,6 +147,8 @@ class HistoricalMarketSource(Protocol):
 
 class MarketDataRepository(Protocol):
     async def store(self, batch: MarketEvidenceBatch) -> None: ...
+
+    async def store_live(self, update: LiveMarketUpdate) -> None: ...
 
 
 class PointInTimeMarketRepository(Protocol):

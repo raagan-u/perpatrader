@@ -67,12 +67,27 @@ curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
   -d '{"symbol":"BTC"}' http://localhost:8000/api/v1/runs
 ```
 
-The authenticated market collector uses Hyperliquid's official Python SDK. A collection stores 30 days of 15-minute candles and funding plus the current perp context and top-20 L2 book. Completed candles and forming-candle revisions are intentionally stored separately.
+The market-data boundary uses Hyperliquid's official Python SDK in two complementary modes. The
+authenticated REST collector backfills 30 days of 15-minute candles and funding plus the current
+perp context and top-20 L2 book. A single WebSocket connection continuously subscribes to
+`activeAssetCtx`, `l2Book` and 15-minute `candle` updates for BTC, ETH and SOL. It persists every
+accepted update with its actual availability time, uses a bounded queue, marks stale feeds, and
+reconnects with exponential backoff before resubscribing. Completed candles and forming-candle
+revisions remain separate.
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
   http://localhost:8000/api/v1/market/BTC/collect
+
+# Inspect WebSocket health independently from ordinary API health.
+curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  http://localhost:8000/api/v1/market/live/status
 ```
+
+The web header reports API and market-WebSocket health separately. `STALE`, `RECONNECTING` or
+`STOPPED` never masquerades as live data: REST history remains usable, while run readiness can
+fail closed to `NO_DECISION`. Set `MARKET_LIVE_ENABLED=false` for deterministic offline operation;
+`MARKET_LIVE_STALE_SECONDS` and `MARKET_LIVE_QUEUE_SIZE` bound stale detection and memory use.
 
 For the current vertical slice, collect first so the run's later `as_of` can legitimately reference the observations. Then create and prepare the run:
 

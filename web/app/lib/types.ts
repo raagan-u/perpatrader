@@ -221,6 +221,19 @@ export type MarketCollection = {
   best_ask: string | null;
 };
 
+export type LiveFeedStatus = {
+  state: "DISABLED" | "CONNECTING" | "LIVE" | "RECONNECTING" | "STALE" | "STOPPED";
+  symbols: string[];
+  channels: string[];
+  started_at: string;
+  last_message_at: string | null;
+  last_message_by_symbol: Record<string, string | null>;
+  reconnect_count: number;
+  dropped_messages: number;
+  stale_after_seconds: string;
+  last_error: string | null;
+};
+
 export type ReadinessCheck = {
   name: string;
   critical: boolean;

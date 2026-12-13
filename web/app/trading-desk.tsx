@@ -11,6 +11,7 @@ import { money } from "./lib/format";
 import type {
   Approval,
   Desk,
+  LiveFeedStatus,
   MarketCollection,
   Pipeline,
   Reconciliation,
@@ -50,6 +51,7 @@ export function TradingDesk() {
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [approval, setApproval] = useState<Approval | null>(null);
   const [desk, setDesk] = useState<Desk | null>(null);
+  const [liveFeed, setLiveFeed] = useState<LiveFeedStatus | null>(null);
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [size, setSize] = useState("1000");
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -82,12 +84,14 @@ export function TradingDesk() {
     if (!token) return;
     if (!silent) setBusyAction("refresh");
     try {
-      const [nextDesk, nextRuns] = await Promise.all([
+      const [nextDesk, nextRuns, nextLiveFeed] = await Promise.all([
         apiJson<Desk>(token, "/api/v1/desk"),
         apiJson<Run[]>(token, "/api/v1/runs"),
+        apiJson<LiveFeedStatus>(token, "/api/v1/market/live/status"),
       ]);
       setDesk(nextDesk);
       setRuns(nextRuns);
+      setLiveFeed(nextLiveFeed);
       setConnected(true);
       setHistoryRun((current) => current ?? nextRuns[0] ?? null);
     } catch (cause) {
@@ -131,13 +135,15 @@ export function TradingDesk() {
     setError(null);
     setBusyAction("sign-in");
     try {
-      const [nextDesk, nextRuns] = await Promise.all([
+      const [nextDesk, nextRuns, nextLiveFeed] = await Promise.all([
         apiJson<Desk>(candidate, "/api/v1/desk"),
         apiJson<Run[]>(candidate, "/api/v1/runs"),
+        apiJson<LiveFeedStatus>(candidate, "/api/v1/market/live/status"),
       ]);
       setToken(candidate);
       setDesk(nextDesk);
       setRuns(nextRuns);
+      setLiveFeed(nextLiveFeed);
       setHistoryRun(nextRuns[0] ?? null);
       setConnected(true);
     } catch (cause) {
@@ -360,7 +366,7 @@ export function TradingDesk() {
 
   return (
     <>
-      <AppShell activeTab={tab} desk={desk} busy={busy} connected={connected} onNavigate={navigate} onKill={() => setKillDialogOpen(true)}>
+      <AppShell activeTab={tab} desk={desk} liveFeed={liveFeed} busy={busy} connected={connected} onNavigate={navigate} onKill={() => setKillDialogOpen(true)}>
         {error && (
           <div className="animate-slide-down mb-4 flex items-start justify-between gap-3 rounded-lg border border-negative/40 bg-negative/10 p-3 text-xs text-negative" role="alert">
             <div><strong className="block text-ink">Action stopped safely</strong><span className="mt-1 block">{error}</span></div>

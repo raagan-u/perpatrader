@@ -9,6 +9,7 @@ from perpatrader.domain.market import (
     BookLevel,
     CandleObservation,
     FundingObservation,
+    LiveMarketUpdate,
     MarketEvidenceBatch,
     OrderBookObservation,
     PerpContextObservation,
@@ -90,6 +91,68 @@ class SqlAlchemyMarketDataRepository:
         await self.session.execute(
             book_statement.on_conflict_do_nothing(index_elements=["source_id"])
         )
+        await self.session.commit()
+
+    async def store_live(self, update: LiveMarketUpdate) -> None:
+        if update.candle is not None:
+            candle = update.candle
+            model = MarketCandle if candle.is_final else FormingCandleObservation
+            statement = insert(model).values(
+                source_id=candle.source_id,
+                source=update.source,
+                network=update.network,
+                symbol=candle.symbol,
+                interval=candle.interval,
+                open_time=candle.open_time,
+                close_time=candle.close_time,
+                available_at=candle.available_at,
+                ingested_at=candle.ingested_at,
+                open=candle.open,
+                high=candle.high,
+                low=candle.low,
+                close=candle.close,
+                volume=candle.volume,
+                trade_count=candle.trade_count,
+            )
+            await self.session.execute(
+                statement.on_conflict_do_nothing(index_elements=["source_id"])
+            )
+        elif update.context is not None:
+            context = update.context
+            statement = insert(PerpMarketSnapshot).values(
+                source_id=context.source_id,
+                source=update.source,
+                network=update.network,
+                symbol=context.symbol,
+                observed_at=context.observed_at,
+                available_at=context.available_at,
+                ingested_at=context.ingested_at,
+                mark_price=context.mark_price,
+                oracle_price=context.oracle_price,
+                mid_price=context.mid_price,
+                funding_rate=context.funding_rate,
+                open_interest=context.open_interest,
+                day_notional_volume=context.day_notional_volume,
+            )
+            await self.session.execute(
+                statement.on_conflict_do_nothing(index_elements=["source_id"])
+            )
+        elif update.order_book is not None:
+            book = update.order_book
+            statement = insert(OrderBookSnapshot).values(
+                source_id=book.source_id,
+                source=update.source,
+                network=update.network,
+                symbol=book.symbol,
+                observed_at=book.observed_at,
+                available_at=book.available_at,
+                ingested_at=book.ingested_at,
+                bids=[level.model_dump(mode="json") for level in book.bids],
+                asks=[level.model_dump(mode="json") for level in book.asks],
+            )
+            await self.session.execute(
+                statement.on_conflict_do_nothing(index_elements=["source_id"])
+            )
         await self.session.commit()
 
     async def _insert_candles(

@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     trader_api_token: str = Field(default="dev-trader-token", min_length=16)
     hyperliquid_api_url: str = "https://api.hyperliquid.xyz"
     hyperliquid_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    market_live_enabled: bool = True
+    market_live_stale_seconds: float = Field(default=15.0, gt=1, le=300)
+    market_live_queue_size: int = Field(default=2_000, ge=100, le=100_000)
     hyperliquid_testnet_private_key: SecretStr | None = None
     hyperliquid_testnet_account_address: str | None = Field(
         default=None, pattern=r"^0x[0-9a-fA-F]{40}$"

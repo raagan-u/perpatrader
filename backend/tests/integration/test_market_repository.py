@@ -9,6 +9,7 @@ from perpatrader.domain.market import (
     BookLevel,
     CandleObservation,
     FundingObservation,
+    LiveMarketUpdate,
     MarketEvidenceBatch,
     OrderBookObservation,
     PerpContextObservation,
@@ -59,6 +60,47 @@ async def test_store_market_batch_is_idempotent() -> None:
                 OrderBookSnapshot,
             ):
                 await cleanup.execute(delete(model).where(model.source_id.like("test:%")))
+            await cleanup.commit()
+        await database.dispose()
+
+
+async def test_store_live_market_update_is_idempotent() -> None:
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if database_url is None:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    update = LiveMarketUpdate(
+        channel="activeAssetCtx",
+        context=PerpContextObservation(
+            source_id="test:live:context",
+            symbol="TSTLIVE",
+            observed_at=now,
+            available_at=now,
+            ingested_at=now,
+            mark_price=Decimal("100001"),
+            oracle_price=Decimal("100000"),
+            mid_price=Decimal("100000.5"),
+            funding_rate=Decimal("0.00001"),
+            open_interest=Decimal("25000"),
+            day_notional_volume=Decimal("123456789"),
+        ),
+    )
+    database = Database(database_url)
+    try:
+        async with database.session_factory() as session:
+            repository = SqlAlchemyMarketDataRepository(session)
+            await repository.store_live(update)
+            await repository.store_live(update)
+
+            assert await _count(session, PerpMarketSnapshot, "test:live:context") == 1
+    finally:
+        async with database.session_factory() as cleanup:
+            await cleanup.execute(
+                delete(PerpMarketSnapshot).where(
+                    PerpMarketSnapshot.source_id == "test:live:context"
+                )
+            )
             await cleanup.commit()
         await database.dispose()
 

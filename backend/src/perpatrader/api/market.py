@@ -1,13 +1,15 @@
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Request, status
 from pydantic import AwareDatetime
 
 from perpatrader.api.auth import Capability, Principal, require_capability
 from perpatrader.api.dependencies import get_market_evidence_service
 from perpatrader.application.market_data import CollectMarketEvidenceService
 from perpatrader.domain.common import DomainModel
+from perpatrader.domain.market import LiveFeedState, LiveFeedStatus
 
 router = APIRouter(prefix="/api/v1/market", tags=["market-data"])
 
@@ -32,6 +34,30 @@ MarketServiceDependency = Annotated[
     CollectMarketEvidenceService, Depends(get_market_evidence_service)
 ]
 CollectPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_CREATE))]
+ReadPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_READ))]
+
+
+@router.get("/live/status", response_model=LiveFeedStatus)
+async def live_market_status(
+    request: Request,
+    _principal: ReadPrincipal,
+) -> LiveFeedStatus:
+    feed = request.app.state.live_market_feed
+    if feed is not None:
+        return cast(LiveFeedStatus, feed.status())
+    now = datetime.now(UTC)
+    return LiveFeedStatus(
+        state=LiveFeedState.DISABLED,
+        symbols=("BTC", "ETH", "SOL"),
+        channels=("activeAssetCtx", "l2Book", "candle"),
+        started_at=now,
+        last_message_at=None,
+        last_message_by_symbol={"BTC": None, "ETH": None, "SOL": None},
+        reconnect_count=0,
+        dropped_messages=0,
+        stale_after_seconds=Decimal(str(request.app.state.settings.market_live_stale_seconds)),
+        last_error=None,
+    )
 
 
 @router.post(

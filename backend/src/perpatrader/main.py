@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -13,9 +14,12 @@ from perpatrader.api.desk import router as desk_router
 from perpatrader.api.market import router as market_router
 from perpatrader.api.runs import router as runs_router
 from perpatrader.config import Settings, get_settings
+from perpatrader.domain.market import LiveMarketUpdate
 from perpatrader.infrastructure.db import Database
+from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.hyperliquid import HyperliquidMarketSource
 from perpatrader.infrastructure.hyperliquid_execution import HyperliquidTestnetGateway
+from perpatrader.infrastructure.hyperliquid_live import HyperliquidLiveMarketFeed
 from perpatrader.infrastructure.models import DemoStructuredProvider, OpenRouterStructuredProvider
 from perpatrader.observability import (
     bind_request_id,
@@ -39,8 +43,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        yield
-        await application.state.database.dispose()
+        live_feed = application.state.live_market_feed
+        live_task: asyncio.Task[None] | None = None
+        if live_feed is not None:
+            live_task = asyncio.create_task(live_feed.run(), name="hyperliquid-live-market")
+        try:
+            yield
+        finally:
+            if live_feed is not None:
+                live_feed.stop()
+            if live_task is not None:
+                await live_task
+            await application.state.database.dispose()
 
     application = FastAPI(title="Perp Trading Desk API", version="0.1.0", lifespan=lifespan)
 
@@ -90,6 +104,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         network="MAINNET",
         timeout_seconds=resolved_settings.hyperliquid_timeout_seconds,
     )
+    application.state.live_market_feed = None
+    if resolved_settings.market_live_enabled:
+
+        async def persist_live_market(update: LiveMarketUpdate) -> None:
+            async with application.state.database.session_factory() as session:
+                await SqlAlchemyMarketDataRepository(session).store_live(update)
+
+        application.state.live_market_feed = HyperliquidLiveMarketFeed(
+            base_url=resolved_settings.hyperliquid_api_url,
+            timeout_seconds=resolved_settings.hyperliquid_timeout_seconds,
+            symbols=("BTC", "ETH", "SOL"),
+            persist=persist_live_market,
+            stale_after_seconds=resolved_settings.market_live_stale_seconds,
+            queue_size=resolved_settings.market_live_queue_size,
+        )
     application.state.model_provider = (
         OpenRouterStructuredProvider(
             api_key=resolved_settings.openrouter_api_key,

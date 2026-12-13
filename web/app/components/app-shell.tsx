@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { NetworkBanner } from "./network-banner";
 import { relativeTime } from "../lib/format";
-import type { Desk, Tab } from "../lib/types";
+import type { Desk, LiveFeedStatus, Tab } from "../lib/types";
 
 export const navigation: Array<{ id: Tab; label: string }> = [
   { id: "run", label: "Run" },
@@ -14,6 +14,7 @@ export const navigation: Array<{ id: Tab; label: string }> = [
 export function AppShell({
   activeTab,
   desk,
+  liveFeed,
   busy,
   connected,
   children,
@@ -22,6 +23,7 @@ export function AppShell({
 }: {
   activeTab: Tab;
   desk: Desk | null;
+  liveFeed: LiveFeedStatus | null;
   busy: boolean;
   connected: boolean;
   children: ReactNode;
@@ -31,6 +33,9 @@ export function AppShell({
   const halted = desk?.account.kill_switch_active ?? false;
   const network = desk?.network ?? "PAPER";
   const age = desk ? relativeTime(desk.account.updated_at) : null;
+  const marketFeedHealthy = liveFeed?.state === "LIVE";
+  const marketFeedDegraded = liveFeed?.state === "STALE" || liveFeed?.state === "RECONNECTING" || liveFeed?.state === "STOPPED";
+  const marketFeedLabel = liveFeed ? `Market WS ${liveFeed.state.toLowerCase()}` : "Market WS unknown";
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink">
@@ -57,7 +62,8 @@ export function AppShell({
         <div className="ml-auto flex flex-wrap items-center gap-2 text-[13px]">
           <span className={`rounded-lg border px-2.5 py-1 font-bold tracking-[0.08em] ${network === "MAINNET" ? "border-negative text-negative" : network === "TESTNET" ? "border-info text-info" : "border-[#6b6e78] text-ink"}`}>{network}</span>
           <span className="hidden px-2 text-[#c9cad0] md:inline">Model: {desk?.model_profile ?? "—"}</span>
-          <span className={`hidden items-center gap-1.5 px-2 sm:inline-flex ${connected ? "text-positive" : "text-negative"}`}><span className={`relative inline-block size-2 rounded-full bg-current ${connected ? "animate-pulse-ring" : ""}`} aria-hidden />{connected ? "Stream live" : "Disconnected"}</span>
+          <span className={`hidden items-center gap-1.5 px-2 sm:inline-flex ${connected ? "text-positive" : "text-negative"}`}><span className={`relative inline-block size-2 rounded-full bg-current ${connected ? "animate-pulse-ring" : ""}`} aria-hidden />{connected ? "API connected" : "API disconnected"}</span>
+          <span className={`hidden items-center gap-1.5 px-2 lg:inline-flex ${marketFeedHealthy ? "text-positive" : marketFeedDegraded ? "text-negative" : "text-muted"}`} title={liveFeed ? `${liveFeed.reconnect_count} reconnects; ${liveFeed.dropped_messages} dropped messages` : undefined}><span className={`relative inline-block size-2 rounded-full bg-current ${marketFeedHealthy ? "animate-pulse-ring" : ""}`} aria-hidden />{marketFeedLabel}</span>
           {age && <span className="hidden px-2 text-positive md:inline">✓ Data fresh {age.replace(" ago", "")}</span>}
           <button
             className={`min-h-10 rounded-full border-[1.5px] border-negative px-4 font-bold transition disabled:opacity-50 ${halted ? "animate-pulse-ring bg-negative text-[#1a0b0a]" : "bg-transparent text-negative hover:bg-negative/10 active:scale-95"}`}
@@ -73,6 +79,12 @@ export function AppShell({
         <div className="animate-slide-down mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-negative/50 bg-negative/10 px-4 py-2 text-[13px] text-negative" role="alert">
           <b>↻ Disconnected</b>
           <span>Reconnecting every 15 seconds. Results received so far are kept. Do not assume orders were sent.</span>
+        </div>
+      )}
+      {connected && marketFeedDegraded && (
+        <div className="animate-slide-down mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-negative/50 bg-negative/10 px-4 py-2 text-[13px] text-negative" role="alert">
+          <b>Market WebSocket {liveFeed?.state.toLowerCase()}</b>
+          <span>REST history remains available, but new live evidence may be stale. New runs retain readiness checks and can resolve to NO_DECISION.</span>
         </div>
       )}
       {network !== "PAPER" && <div className="mx-4 mt-3"><NetworkBanner network={network} /></div>}
