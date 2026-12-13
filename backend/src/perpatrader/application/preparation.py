@@ -11,7 +11,12 @@ from perpatrader.domain.decisions import (
     DecisionReadinessPolicy,
     ReadinessReport,
 )
-from perpatrader.domain.features import CrowdingFeature, calculate_crowding_score
+from perpatrader.domain.features import (
+    CrowdingFeature,
+    VolatilityFeature,
+    calculate_atr_feature,
+    calculate_crowding_score,
+)
 from perpatrader.domain.market import PointInTimeMarketData, PointInTimeMarketRepository
 
 
@@ -21,6 +26,7 @@ class RunPreparationSnapshot(DomainModel):
     status: str
     readiness: ReadinessReport
     crowding: CrowdingFeature | None
+    volatility: VolatilityFeature
     evidence_ids: tuple[UUID, ...]
 
 
@@ -32,6 +38,7 @@ class RunPreparationWriter(Protocol):
         market: PointInTimeMarketData,
         readiness: ReadinessReport,
         crowding: CrowdingFeature | None,
+        volatility: VolatilityFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot: ...
 
@@ -72,11 +79,13 @@ class PrepareRunService:
             if market.context is not None
             else None
         )
+        volatility = calculate_atr_feature(market.candles)
         return await self.writer.persist(
             run=run,
             market=market,
             readiness=readiness,
             crowding=crowding,
+            volatility=volatility,
             actor_id=actor_id,
         )
 

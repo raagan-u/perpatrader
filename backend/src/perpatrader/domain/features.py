@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
@@ -216,7 +216,7 @@ def calculate_atr_feature(
         key=lambda candle: candle.open_time,
     )
     hourly: list[tuple[Decimal, Decimal, Decimal, tuple[str, ...]]] = []
-    groups: dict[object, list[CandleObservation]] = {}
+    groups: dict[datetime, list[CandleObservation]] = {}
     for candle in eligible:
         hour = ensure_utc(candle.open_time).replace(minute=0, second=0, microsecond=0)
         groups.setdefault(hour, []).append(candle)
