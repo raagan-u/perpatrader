@@ -461,9 +461,23 @@ function pipelineFromEvents(run: Run, events: RunEvent[]): Pipeline | null {
     status: typeof payload.status === "string" ? payload.status : run.status,
     decision: payload.decision as Pipeline["decision"],
     intent: isRecord(payload.intent) ? (payload.intent as Pipeline["intent"]) : null,
+    sizing: isRecord(payload.sizing) ? (payload.sizing as Pipeline["sizing"]) : null,
+    risk_reviews: Array.isArray(payload.risk_reviews)
+      ? (payload.risk_reviews as Pipeline["risk_reviews"])
+      : [],
     portfolio_review: isRecord(payload.portfolio_review)
       ? (payload.portfolio_review as Pipeline["portfolio_review"])
       : null,
+    budget: isRecord(payload.budget)
+      ? (payload.budget as Pipeline["budget"])
+      : {
+          call_limit: 0,
+          calls_used: 0,
+          token_limit: 0,
+          tokens_used: 0,
+          cost_limit_usd: "0",
+          cost_used_usd: "0",
+        },
     artifacts: payload.agents as Pipeline["artifacts"],
   };
 }

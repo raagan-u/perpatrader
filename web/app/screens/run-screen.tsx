@@ -8,8 +8,10 @@ import type { Approval, Artifact, Intent, MarketCollection, Pipeline, Run, RunPr
 const symbols = ["BTC", "ETH", "SOL"] as const;
 const analysts = ["MARKET_ANALYST", "DERIVATIVES_ANALYST", "SENTIMENT_ANALYST"];
 const debaters = ["BULL_RESEARCHER", "BEAR_RESEARCHER"];
-const deciders = ["JUDGE", "TRADER", "PORTFOLIO_MANAGER"];
-const agentTotal = analysts.length + debaters.length + deciders.length;
+const proposers = ["JUDGE", "TRADER"];
+const riskReviewers = ["RISK_ADVOCATE", "RISK_SKEPTIC"];
+const portfolio = ["PORTFOLIO_MANAGER"];
+const agentTotal = analysts.length + debaters.length + proposers.length + riskReviewers.length + portfolio.length;
 
 type EvidenceTab = "evidence" | "agents" | "debate";
 type TicketStep = "idle" | "confirm" | "resize" | "reject";
@@ -341,11 +343,14 @@ function ApprovalTicket({
           <dt>Order</dt><dd className="m-0 text-right font-bold">{title(intent.order_type)} {money(intent.limit_price)} · {intent.time_in_force}</dd>
           <dt>Reduce-only</dt><dd className="m-0 text-right font-bold">{intent.reduce_only ? "Yes" : "No"}</dd>
           <dt>Reward / risk</dt><dd className="m-0 text-right font-bold">{downside > 0 ? `${(upside / downside).toFixed(2)}R` : "—"}</dd>
+          <dt>Loss budget</dt><dd className="m-0 text-right font-bold">{pipeline.sizing ? money(pipeline.sizing.risk_budget) : "—"}</dd>
+          <dt>ATR stop</dt><dd className="m-0 text-right font-bold">{pipeline.sizing ? `${money(pipeline.sizing.atr)} × 1.5` : "—"}</dd>
           <dt>Crowding</dt><dd className="m-0 text-right font-bold">{crowding ? `${crowding.score ?? "—"} · ${title(crowding.label ?? crowding.status)}` : "Not available"}</dd>
         </dl>
         <div className="space-y-0.5 border-t border-canvas/35 pt-2 text-xs">
           <div><b>Thesis:</b> {intent.thesis}</div>
           <div><b>Invalid if:</b> {intent.invalidation_condition}</div>
+          {pipeline.risk_reviews.map((risk) => <div key={risk.role}><b>{title(risk.role)} · {risk.verdict.toLowerCase()}:</b> {risk.summary}{risk.maximum_notional ? ` · cap ${money(risk.maximum_notional)}` : ""}</div>)}
           {review && <div><b>PM {review.action.toLowerCase()}:</b> {review.rationale}</div>}
         </div>
         <button
@@ -548,7 +553,11 @@ function AgentsTab({ artifacts }: { artifacts: Map<string, Artifact> }) {
       <AgentGroup heading="Step 1 · three analysts in parallel (open for full report)" roles={analysts} artifacts={artifacts} expandable />
       <div className="flex flex-wrap gap-x-5 gap-y-2.5">
         <div className="flex-[2_1_300px]"><AgentGroup heading="Step 2 · debate in parallel" roles={debaters} artifacts={artifacts} /></div>
-        <div className="flex-[3_1_460px]"><AgentGroup heading="Step 3 · decide, propose, review" roles={deciders} artifacts={artifacts} /></div>
+        <div className="flex-[2_1_300px]"><AgentGroup heading="Step 3 · decide and size in code" roles={proposers} artifacts={artifacts} /></div>
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-2.5">
+        <div className="flex-[2_1_360px]"><AgentGroup heading="Step 4 · opposing risk reviews in parallel" roles={riskReviewers} artifacts={artifacts} /></div>
+        <div className="flex-[1_1_220px]"><AgentGroup heading="Step 5 · portfolio verdict" roles={portfolio} artifacts={artifacts} /></div>
       </div>
     </div>
   );
