@@ -134,6 +134,20 @@ class OrderBookSnapshot(Base):
     asks: Mapped[list[JSON]] = mapped_column(JSONB, nullable=False)
 
 
+class SentimentObservationRecord(Base):
+    __tablename__ = "sentiment_observations"
+    __table_args__ = (Index("ix_sentiment_observations_lookup", "kind", "available_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    source_id: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    payload: Mapped[JSON] = mapped_column(JSONB, nullable=False)
+
+
 class AnalysisRun(Base):
     """Compact lifecycle index used by run listing, orchestration, and History."""
 

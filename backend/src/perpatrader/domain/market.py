@@ -64,6 +64,32 @@ class OrderBookObservation(DomainModel):
     asks: tuple[BookLevel, ...]
 
 
+class FearGreedObservation(DomainModel):
+    source_id: str
+    observed_at: AwareDatetime
+    available_at: AwareDatetime
+    ingested_at: AwareDatetime
+    value: int = Field(ge=0, le=100)
+    classification: str
+
+
+class GlobalSentimentObservation(DomainModel):
+    source_id: str
+    observed_at: AwareDatetime
+    available_at: AwareDatetime
+    ingested_at: AwareDatetime
+    btc_dominance: Decimal = Field(ge=0, le=100)
+    btc_dominance_change_24h: Decimal | None
+    total_market_cap_usd: Decimal | None = Field(default=None, ge=0)
+
+
+class SentimentEvidenceBatch(DomainModel):
+    source: str
+    collected_at: AwareDatetime
+    fear_greed: tuple[FearGreedObservation, ...]
+    global_metrics: GlobalSentimentObservation | None
+
+
 class MarketEvidenceBatch(DomainModel):
     source: str
     network: str
@@ -73,6 +99,7 @@ class MarketEvidenceBatch(DomainModel):
     funding: tuple[FundingObservation, ...]
     context: PerpContextObservation
     order_book: OrderBookObservation
+    sentiment: SentimentEvidenceBatch | None = None
 
     @property
     def completed_candles(self) -> tuple[CandleObservation, ...]:
@@ -156,10 +183,16 @@ class PointInTimeMarketData(DomainModel):
     context: PerpContextObservation | None
     oi_baseline: PerpContextObservation | None
     order_book: OrderBookObservation | None
+    fear_greed: tuple[FearGreedObservation, ...] = ()
+    global_sentiment: GlobalSentimentObservation | None = None
 
 
 class HistoricalMarketSource(Protocol):
     async def collect(self, symbol: str) -> MarketEvidenceBatch: ...
+
+
+class SentimentSource(Protocol):
+    async def collect(self) -> SentimentEvidenceBatch: ...
 
 
 class MarketDataRepository(Protocol):

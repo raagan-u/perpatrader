@@ -15,6 +15,7 @@ from perpatrader.api.market import router as market_router
 from perpatrader.api.runs import router as runs_router
 from perpatrader.config import Settings, get_settings
 from perpatrader.domain.market import LiveMarketUpdate
+from perpatrader.infrastructure.coinmarketcap import CoinMarketCapSentimentSource
 from perpatrader.infrastructure.db import Database
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.hyperliquid import HyperliquidMarketSource
@@ -104,6 +105,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         base_url=resolved_settings.hyperliquid_api_url,
         network="MAINNET",
         timeout_seconds=resolved_settings.hyperliquid_timeout_seconds,
+    )
+    application.state.sentiment_source = (
+        CoinMarketCapSentimentSource(
+            base_url=resolved_settings.cmc_public_api_url,
+            timeout_seconds=resolved_settings.cmc_timeout_seconds,
+        )
+        if resolved_settings.sentiment_enabled
+        else None
     )
     application.state.live_market_feed = None
     if resolved_settings.market_live_enabled:

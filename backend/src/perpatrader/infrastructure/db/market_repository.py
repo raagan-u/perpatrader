@@ -22,6 +22,7 @@ from perpatrader.infrastructure.db.models import (
     MarketCandle,
     OrderBookSnapshot,
     PerpMarketSnapshot,
+    SentimentObservationRecord,
 )
 
 
@@ -95,6 +96,37 @@ class SqlAlchemyMarketDataRepository:
         await self.session.execute(
             book_statement.on_conflict_do_nothing(index_elements=["source_id"])
         )
+        if batch.sentiment is not None:
+            sentiment_values = [
+                {
+                    "source_id": item.source_id,
+                    "source": batch.sentiment.source,
+                    "kind": "FEAR_GREED",
+                    "observed_at": item.observed_at,
+                    "available_at": item.available_at,
+                    "ingested_at": item.ingested_at,
+                    "payload": item.model_dump(mode="json"),
+                }
+                for item in batch.sentiment.fear_greed
+            ]
+            if batch.sentiment.global_metrics is not None:
+                item = batch.sentiment.global_metrics
+                sentiment_values.append(
+                    {
+                        "source_id": item.source_id,
+                        "source": batch.sentiment.source,
+                        "kind": "GLOBAL_METRICS",
+                        "observed_at": item.observed_at,
+                        "available_at": item.available_at,
+                        "ingested_at": item.ingested_at,
+                        "payload": item.model_dump(mode="json"),
+                    }
+                )
+            if sentiment_values:
+                sentiment_statement = insert(SentimentObservationRecord).values(sentiment_values)
+                await self.session.execute(
+                    sentiment_statement.on_conflict_do_nothing(index_elements=["source_id"])
+                )
         await self.session.commit()
 
     async def store_live(self, update: LiveMarketUpdate) -> None:
