@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     model_profile: str = "demo"
     openrouter_api_key: str | None = None
     openrouter_model: str = "openai/gpt-4o-mini"
+    openrouter_role_models: dict[str, str] = Field(default_factory=dict)
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     model_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     model_maximum_calls: int = Field(default=10, ge=1, le=30)

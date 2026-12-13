@@ -11,11 +11,20 @@ from perpatrader.application.model_provider import ModelCall, OutputT
 class OpenRouterStructuredProvider:
     """Small OpenRouter boundary using strict JSON Schema plus local validation."""
 
-    def __init__(self, *, api_key: str, model: str, base_url: str, timeout_seconds: float) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        base_url: str,
+        timeout_seconds: float,
+        role_models: dict[str, str] | None = None,
+    ) -> None:
         self.api_key = api_key
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.role_models = role_models or {}
 
     async def generate(
         self,
@@ -31,8 +40,9 @@ class OpenRouterStructuredProvider:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": json.dumps(input_payload, separators=(",", ":"))},
         ]
+        selected_model = self.role_models.get(stage, self.model)
         body = {
-            "model": self.model,
+            "model": selected_model,
             "temperature": 0,
             "messages": messages,
             "response_format": {
@@ -81,7 +91,7 @@ class OpenRouterStructuredProvider:
                     continue
                 return ModelCall(
                     output=output,
-                    model=str(payload.get("model", self.model)),
+                    model=str(payload.get("model", selected_model)),
                     latency_ms=int((monotonic() - started) * 1_000),
                     input_tokens=total_input_tokens,
                     output_tokens=total_output_tokens,
