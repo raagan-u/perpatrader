@@ -57,8 +57,11 @@ class OrderIntent(DomainModel):
 class OrderState(StrEnum):
     INTENT = "INTENT"
     CHECKED = "CHECKED"
+    SUBMITTING = "SUBMITTING"
     SUBMITTED = "SUBMITTED"
+    SUBMIT_UNKNOWN = "SUBMIT_UNKNOWN"
     ACKNOWLEDGED = "ACKNOWLEDGED"
+    CANCEL_REQUESTED = "CANCEL_REQUESTED"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
     FILLED = "FILLED"
     CANCELLED = "CANCELLED"
@@ -68,12 +71,27 @@ class OrderState(StrEnum):
 
 _ALLOWED_TRANSITIONS: dict[OrderState, frozenset[OrderState]] = {
     OrderState.INTENT: frozenset({OrderState.CHECKED, OrderState.REJECTED}),
-    OrderState.CHECKED: frozenset({OrderState.SUBMITTED, OrderState.REJECTED}),
+    OrderState.CHECKED: frozenset(
+        {OrderState.SUBMITTING, OrderState.SUBMITTED, OrderState.REJECTED}
+    ),
+    OrderState.SUBMITTING: frozenset(
+        {OrderState.SUBMITTED, OrderState.SUBMIT_UNKNOWN, OrderState.REJECTED}
+    ),
     OrderState.SUBMITTED: frozenset(
-        {OrderState.ACKNOWLEDGED, OrderState.REJECTED, OrderState.EXPIRED}
+        {
+            OrderState.ACKNOWLEDGED,
+            OrderState.FILLED,
+            OrderState.SUBMIT_UNKNOWN,
+            OrderState.REJECTED,
+            OrderState.EXPIRED,
+        }
+    ),
+    OrderState.SUBMIT_UNKNOWN: frozenset(
+        {OrderState.ACKNOWLEDGED, OrderState.FILLED, OrderState.REJECTED, OrderState.EXPIRED}
     ),
     OrderState.ACKNOWLEDGED: frozenset(
         {
+            OrderState.CANCEL_REQUESTED,
             OrderState.PARTIALLY_FILLED,
             OrderState.FILLED,
             OrderState.CANCELLED,
@@ -82,7 +100,16 @@ _ALLOWED_TRANSITIONS: dict[OrderState, frozenset[OrderState]] = {
         }
     ),
     OrderState.PARTIALLY_FILLED: frozenset(
-        {OrderState.PARTIALLY_FILLED, OrderState.FILLED, OrderState.CANCELLED, OrderState.EXPIRED}
+        {
+            OrderState.PARTIALLY_FILLED,
+            OrderState.CANCEL_REQUESTED,
+            OrderState.FILLED,
+            OrderState.CANCELLED,
+            OrderState.EXPIRED,
+        }
+    ),
+    OrderState.CANCEL_REQUESTED: frozenset(
+        {OrderState.CANCELLED, OrderState.FILLED, OrderState.PARTIALLY_FILLED}
     ),
     OrderState.FILLED: frozenset(),
     OrderState.CANCELLED: frozenset(),
@@ -128,4 +155,11 @@ def client_order_id(*, intent: OrderIntent, network: str) -> str:
     """Stable retry key scoped to an immutable intent revision and execution network."""
 
     material = f"{network.upper()}:{intent.intent_id}:{intent.revision}".encode()
-    return f"pt-{sha256(material).hexdigest()[:40]}"
+    return f"0x{sha256(material).hexdigest()[:32]}"
+
+
+def child_client_order_id(parent_client_order_id: str, purpose: str) -> str:
+    """Stable 16-byte venue cloid derived from an entry cloid and child purpose."""
+
+    material = f"{parent_client_order_id}:{purpose.upper()}".encode()
+    return f"0x{sha256(material).hexdigest()[:32]}"

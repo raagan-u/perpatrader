@@ -182,8 +182,11 @@ class ExecutionStore(Protocol):
 
 
 class ApprovalExecutionService:
-    def __init__(self, store: ExecutionStore) -> None:
+    def __init__(self, store: ExecutionStore, *, network: Network = Network.PAPER) -> None:
         self.store = store
+        if network is Network.MAINNET:
+            raise ValueError("MAINNET execution is permanently locked")
+        self.network = network
         self.gate = RiskGate()
 
     async def decide(
@@ -206,12 +209,12 @@ class ApprovalExecutionService:
                 }
             )
         now = datetime.now(UTC)
-        limits = self._paper_limits()
+        limits = self._limits()
         gate = self.gate.evaluate(
             intent=intent,
             context=RiskContext(
                 as_of=now,
-                network=Network.PAPER,
+                network=self.network,
                 mark_price=candidate.mark_price,
                 market_available_at=candidate.market_available_at,
                 account_available_at=candidate.account_available_at,
@@ -261,7 +264,7 @@ class ApprovalExecutionService:
             intent=intent,
             context=RiskContext(
                 as_of=now,
-                network=Network.PAPER,
+                network=self.network,
                 mark_price=mark,
                 market_available_at=candidate.market_available_at,
                 account_available_at=candidate.account_available_at,
@@ -271,14 +274,14 @@ class ApprovalExecutionService:
                 kill_switch_active=candidate.kill_switch_active,
                 approval_valid=True,
             ),
-            limits=self._paper_limits(),
+            limits=self._limits(),
         )
         return await self.store.execute_reduction(candidate, intent, command, gate, actor_id)
 
-    @staticmethod
-    def _paper_limits() -> RiskLimits:
+    def _limits(self) -> RiskLimits:
         return RiskLimits(
-            network=Network.PAPER,
+            version=f"risk-limits-v1-{self.network.value.lower()}",
+            network=self.network,
             allowed_symbols=frozenset({"BTC", "ETH", "SOL"}),
             max_order_notional=Decimal("5000"),
             max_position_notional=Decimal("10000"),

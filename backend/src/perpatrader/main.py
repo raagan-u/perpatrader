@@ -11,6 +11,7 @@ from perpatrader.api.runs import router as runs_router
 from perpatrader.config import Settings, get_settings
 from perpatrader.infrastructure.db import Database
 from perpatrader.infrastructure.hyperliquid import HyperliquidMarketSource
+from perpatrader.infrastructure.hyperliquid_execution import HyperliquidTestnetGateway
 from perpatrader.infrastructure.models import DemoStructuredProvider, OpenRouterStructuredProvider
 
 
@@ -54,6 +55,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if resolved_settings.openrouter_api_key
         else DemoStructuredProvider()
     )
+    application.state.testnet_gateway = None
+    if resolved_settings.execution_network == "TESTNET":
+        private_key = resolved_settings.hyperliquid_testnet_private_key
+        account_address = resolved_settings.hyperliquid_testnet_account_address
+        if private_key is None or account_address is None:  # pragma: no cover - validated settings
+            raise ValueError("missing validated TESTNET wallet configuration")
+        application.state.testnet_gateway = HyperliquidTestnetGateway(
+            private_key=private_key.get_secret_value(),
+            account_address=account_address,
+            timeout_seconds=resolved_settings.hyperliquid_timeout_seconds,
+        )
     application.include_router(market_router)
     application.include_router(runs_router)
     application.include_router(desk_router)

@@ -9,11 +9,15 @@ from perpatrader.application.market_data import CollectMarketEvidenceService
 from perpatrader.application.pipeline import AgentPipelineService
 from perpatrader.application.preparation import PrepareRunService
 from perpatrader.application.runs import RunService
+from perpatrader.domain.risk import Network
 from perpatrader.infrastructure.db.execution_repository import SqlAlchemyExecutionStore
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.db.pipeline_repository import SqlAlchemyPipelineStore
 from perpatrader.infrastructure.db.preparation_repository import SqlAlchemyRunPreparationWriter
 from perpatrader.infrastructure.db.run_repository import SqlAlchemyRunRepository
+from perpatrader.infrastructure.db.testnet_execution_repository import (
+    SqlAlchemyTestnetExecutionStore,
+)
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -58,6 +62,17 @@ def get_execution_service(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ApprovalExecutionService:
+    network = Network(request.app.state.settings.execution_network)
+    if network is Network.TESTNET:
+        return ApprovalExecutionService(
+            SqlAlchemyTestnetExecutionStore(
+                session,
+                model_profile=request.app.state.settings.model_profile,
+                gateway=request.app.state.testnet_gateway,
+            ),
+            network=Network.TESTNET,
+        )
     return ApprovalExecutionService(
-        SqlAlchemyExecutionStore(session, model_profile=request.app.state.settings.model_profile)
+        SqlAlchemyExecutionStore(session, model_profile=request.app.state.settings.model_profile),
+        network=Network.PAPER,
     )

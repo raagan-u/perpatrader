@@ -419,6 +419,20 @@ class FillRecord(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
     fee: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
     filled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    venue_fill_id: Mapped[str | None] = mapped_column(String(256), unique=True)
+
+
+class ExecutionControlRecord(Base):
+    __tablename__ = "execution_controls"
+    __table_args__ = (
+        UniqueConstraint("actor_id", "network", name="uq_execution_control_actor_network"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    actor_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    network: Mapped[str] = mapped_column(String(16), nullable=False)
+    kill_switch_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class PaperAccountRecord(Base):

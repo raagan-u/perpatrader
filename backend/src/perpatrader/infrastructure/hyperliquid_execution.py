@@ -16,6 +16,10 @@ TESTNET_API_URL = constants.TESTNET_API_URL
 MINIMUM_ORDER_NOTIONAL = Decimal("10")
 
 
+class HyperliquidOrderRejected(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class HyperliquidSymbolMetadata:
     symbol: str
@@ -212,13 +216,15 @@ class HyperliquidTestnetGateway:
 
 def _parse_order_response(response: dict[str, Any]) -> HyperliquidOrderAck:
     if response.get("status") != "ok":
-        raise RuntimeError(f"Hyperliquid rejected request: {response.get('response', response)}")
+        raise HyperliquidOrderRejected(
+            f"Hyperliquid rejected request: {response.get('response', response)}"
+        )
     statuses = response.get("response", {}).get("data", {}).get("statuses", [])
     if len(statuses) != 1:
         raise RuntimeError("Hyperliquid returned an unexpected order acknowledgement")
     status = statuses[0]
     if "error" in status:
-        raise ValueError(str(status["error"]))
+        raise HyperliquidOrderRejected(str(status["error"]))
     if "resting" in status:
         return HyperliquidOrderAck(
             venue_order_id=str(status["resting"]["oid"]),
