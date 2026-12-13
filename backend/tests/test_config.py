@@ -22,3 +22,12 @@ def test_testnet_configuration_is_explicitly_labelled() -> None:
     )
     assert settings.execution_network == "TESTNET"
     assert "1111111111111111" not in repr(settings)
+
+
+def test_blank_compose_testnet_values_do_not_break_paper() -> None:
+    settings = Settings(
+        execution_network="paper",
+        hyperliquid_testnet_private_key="",
+        hyperliquid_testnet_account_address="",
+    )
+    assert settings.execution_network == "PAPER"

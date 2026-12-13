@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     hyperliquid_testnet_account_address: str | None = Field(
         default=None, pattern=r"^0x[0-9a-fA-F]{40}$"
     )
+
+    @field_validator(
+        "hyperliquid_testnet_private_key",
+        "hyperliquid_testnet_account_address",
+        mode="before",
+    )
+    @classmethod
+    def empty_testnet_secret_is_unset(cls, value: object) -> object:
+        return None if value == "" else value
 
     @model_validator(mode="after")
     def reject_development_token_in_production(self) -> "Settings":
