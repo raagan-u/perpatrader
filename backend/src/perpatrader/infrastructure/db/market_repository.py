@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from pydantic import AwareDatetime
 from sqlalchemy import select
@@ -9,6 +9,7 @@ from perpatrader.domain.market import (
     BookLevel,
     CandleObservation,
     FundingObservation,
+    LiveMarketQuote,
     LiveMarketUpdate,
     MarketEvidenceBatch,
     OrderBookObservation,
@@ -154,6 +155,32 @@ class SqlAlchemyMarketDataRepository:
                 statement.on_conflict_do_nothing(index_elements=["source_id"])
             )
         await self.session.commit()
+
+    async def latest_quote(self, *, symbol: str, network: str) -> LiveMarketQuote | None:
+        row = await self.session.scalar(
+            select(PerpMarketSnapshot)
+            .where(
+                PerpMarketSnapshot.symbol == symbol,
+                PerpMarketSnapshot.network == network,
+                PerpMarketSnapshot.available_at <= datetime.now(UTC),
+            )
+            .order_by(PerpMarketSnapshot.available_at.desc())
+            .limit(1)
+        )
+        if row is None:
+            return None
+        return LiveMarketQuote(
+            source=row.source,
+            network=row.network,
+            symbol=row.symbol,
+            observed_at=row.observed_at,
+            available_at=row.available_at,
+            mark_price=row.mark_price,
+            oracle_price=row.oracle_price,
+            mid_price=row.mid_price,
+            funding_rate=row.funding_rate,
+            open_interest=row.open_interest,
+        )
 
     async def _insert_candles(
         self,

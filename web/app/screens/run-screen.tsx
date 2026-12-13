@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { AnimatedNumber } from "../components/animated-number";
 import { Badge } from "../components/ui";
 import { money, shortId, shortTime, sumCost, title } from "../lib/format";
-import type { Approval, Artifact, Intent, MarketCollection, Pipeline, Run, RunPreparation } from "../lib/types";
+import type { Approval, Artifact, Intent, LiveMarketQuote, MarketCollection, Pipeline, Run, RunPreparation } from "../lib/types";
 
 const symbols = ["BTC", "ETH", "SOL"] as const;
 const analysts = ["MARKET_ANALYST", "DERIVATIVES_ANALYST", "SENTIMENT_ANALYST"];
@@ -21,6 +21,7 @@ export function RunScreen({
   pipeline,
   approval,
   market,
+  liveQuote,
   preparation,
   phase,
   busy,
@@ -36,6 +37,7 @@ export function RunScreen({
   pipeline: Pipeline | null;
   approval: Approval | null;
   market: MarketCollection | null;
+  liveQuote: LiveMarketQuote | null;
   preparation: RunPreparation | null;
   phase: string;
   busy: boolean;
@@ -87,11 +89,11 @@ export function RunScreen({
       <main className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_384px]">
         <div className="flex min-w-0 flex-col gap-3">
           <OutcomeCard activeRun={activeRun} pipeline={pipeline} approval={approval} preparation={preparation} phase={phase} busy={busy} />
-          <PlanCard symbol={selectedSymbol} market={market} intent={intent} />
+          <PlanCard symbol={selectedSymbol} market={market} liveQuote={liveQuote} intent={intent} />
         </div>
 
         {intent && pipeline ? (
-          <ApprovalTicket intent={intent} pipeline={pipeline} approval={approval} preparation={preparation} size={size} busy={busy} onSizeChange={onSizeChange} onDecide={onDecide} executionNetwork={executionNetwork} />
+          <ApprovalTicket intent={intent} pipeline={pipeline} approval={approval} preparation={preparation} liveQuote={liveQuote} size={size} busy={busy} onSizeChange={onSizeChange} onDecide={onDecide} executionNetwork={executionNetwork} />
         ) : (
           <section className="flex flex-col justify-center rounded-2xl bg-panel p-5" aria-label="Approval ticket">
             <h2 className="text-lg font-bold">Approval ticket</h2>
@@ -221,9 +223,11 @@ function Stage({ label, value }: { label: string; value: string }) {
   );
 }
 
-function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCollection | null; intent: Intent | null }) {
-  const mark = market ? Number(market.mark_price) : intent ? Number(intent.limit_price) : null;
-  const fundingPercent = market ? Number(market.funding_rate) * 100 : null;
+function PlanCard({ symbol, market, liveQuote, intent }: { symbol: string; market: MarketCollection | null; liveQuote: LiveMarketQuote | null; intent: Intent | null }) {
+  const live = liveQuote?.symbol === symbol ? liveQuote : null;
+  const mark = live ? Number(live.mark_price) : market ? Number(market.mark_price) : intent ? Number(intent.limit_price) : null;
+  const oraclePrice = live?.oracle_price ?? market?.oracle_price ?? null;
+  const fundingPercent = live ? Number(live.funding_rate) * 100 : market ? Number(market.funding_rate) * 100 : null;
   const levels = intent
     ? [
         { key: "target", label: "Target", value: Number(intent.take_profit), tone: "#8fdcb0", dash: "6 5" },
@@ -243,7 +247,7 @@ function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCo
         <span className="text-[34px] leading-tight font-bold">{mark !== null ? <AnimatedNumber value={mark} format={(value) => value.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} /> : "—"}</span>
         <span className="text-muted">{symbol} mark, USD</span>
         {fundingPercent !== null && <span className={fundingPercent > 0 ? "text-warning" : "text-positive"}>Funding {fundingPercent.toFixed(4)}%</span>}
-        {market && <span className="text-muted">Oracle {money(market.oracle_price)}</span>}
+        {oraclePrice !== null && <span className="text-muted">Oracle {money(oraclePrice)}</span>}
       </div>
       {levels.length > 0 && mark !== null ? (
         <div className="relative mt-5 min-h-[200px] flex-1">
@@ -266,7 +270,13 @@ function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCo
         </div>
       ) : (
         <div className="mt-5 grid flex-1 place-items-center rounded-xl border border-dashed border-line-strong px-6 text-center text-sm text-muted">
-          {market ? "Target, entry and stop appear here once a proposal exists." : "Run an analysis to collect a point-in-time market snapshot."}
+          {mark !== null ? "Live mark is moving. Entry, target and stop appear after analysis." : "Waiting for the first live market quote."}
+        </div>
+      )}
+      {live && (
+        <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-positive">
+          <span>● LIVE MARK · updated {shortTime(live.available_at)}</span>
+          <span>Open interest {Number(live.open_interest).toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
         </div>
       )}
       {market && (
@@ -284,6 +294,7 @@ function ApprovalTicket({
   pipeline,
   approval,
   preparation,
+  liveQuote,
   size,
   busy,
   onSizeChange,
@@ -294,6 +305,7 @@ function ApprovalTicket({
   pipeline: Pipeline;
   approval: Approval | null;
   preparation: RunPreparation | null;
+  liveQuote: LiveMarketQuote | null;
   size: string;
   busy: boolean;
   onSizeChange: (value: string) => void;
@@ -309,6 +321,8 @@ function ApprovalTicket({
   const maxSize = Math.floor(Number(intent.notional));
   const notional = Number(size);
   const limit = Number(intent.limit_price);
+  const liveMark = liveQuote?.symbol === intent.symbol ? Number(liveQuote.mark_price) : null;
+  const entryDriftBps = liveMark === null ? null : Math.abs(liveMark - limit) / liveMark * 10_000;
   const downside = (notional * Math.abs(limit - Number(intent.stop_loss))) / limit;
   const upside = (notional * Math.abs(Number(intent.take_profit) - limit)) / limit;
   const quantity = notional / limit;
@@ -345,6 +359,8 @@ function ApprovalTicket({
         </div>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
           <dt>Order</dt><dd className="m-0 text-right font-bold">{title(intent.order_type)} {money(intent.limit_price)} · {intent.time_in_force}</dd>
+          <dt>Live mark</dt><dd className="m-0 text-right font-bold">{liveMark === null ? "Waiting…" : money(liveMark)}</dd>
+          <dt>Entry drift</dt><dd className={`m-0 text-right font-bold ${entryDriftBps !== null && entryDriftBps > 50 ? "text-negative" : ""}`}>{entryDriftBps === null ? "—" : `${entryDriftBps.toFixed(1)} bps · ${entryDriftBps > 50 ? "gate will reject" : "within gate"}`}</dd>
           <dt>Reduce-only</dt><dd className="m-0 text-right font-bold">{intent.reduce_only ? "Yes" : "No"}</dd>
           <dt>Reward / risk</dt><dd className="m-0 text-right font-bold">{downside > 0 ? `${(upside / downside).toFixed(2)}R` : "—"}</dd>
           <dt>Loss budget</dt><dd className="m-0 text-right font-bold">{pipeline.sizing ? money(pipeline.sizing.risk_budget) : "—"}</dd>

@@ -1,5 +1,5 @@
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -31,6 +31,101 @@ from perpatrader.infrastructure.db.models import (
 from perpatrader.infrastructure.db.session import Database
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
+
+
+async def test_approval_candidate_uses_latest_market_mark() -> None:
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if database_url is None:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+
+    actor_id = f"latest-mark-{uuid4()}"
+    run_id = uuid4()
+    intent = _intent(symbol="TSTMARK")
+    now = datetime.now(UTC)
+    database = Database(database_url)
+    try:
+        async with database.session_factory() as session:
+            session.add_all(
+                [
+                    AnalysisRun(
+                        id=run_id,
+                        symbol=intent.symbol,
+                        as_of=now - timedelta(minutes=2),
+                        execution_network="PAPER",
+                        analysis_network="MAINNET",
+                        status="AWAITING_APPROVAL",
+                        analysis_outcome="LONG",
+                        proposal_disposition="PROPOSED",
+                        trader_brief={},
+                        config_versions={},
+                        created_by=actor_id,
+                    ),
+                    OrderIntentRecord(
+                        id=intent.intent_id,
+                        run_id=run_id,
+                        revision=1,
+                        symbol=intent.symbol,
+                        side=intent.side.value,
+                        notional=intent.notional,
+                        order_type=intent.order_type.value,
+                        limit_price=intent.limit_price,
+                        leverage=intent.leverage,
+                        stop_loss=intent.stop_loss,
+                        take_profit=intent.take_profit,
+                        reduce_only=False,
+                        time_in_force=intent.time_in_force.value,
+                        thesis=intent.thesis,
+                        invalidation_condition=intent.invalidation_condition,
+                    ),
+                    _market_snapshot(
+                        source_id=f"test:approval-old:{run_id}",
+                        symbol=intent.symbol,
+                        available_at=now - timedelta(minutes=2),
+                        mark=Decimal("50000"),
+                    ),
+                    _market_snapshot(
+                        source_id=f"test:approval-latest:{run_id}",
+                        symbol=intent.symbol,
+                        available_at=now,
+                        mark=Decimal("50300"),
+                    ),
+                ]
+            )
+            await session.commit()
+
+            store = SqlAlchemyExecutionStore(session, model_profile="demo")
+            candidate = await store.load_candidate(run_id, actor_id)
+
+            assert candidate is not None
+            assert candidate.mark_price == Decimal("50300")
+            assert candidate.market_available_at == now
+            result = await ApprovalExecutionService(store).decide(
+                run_id,
+                ApprovalCommand(action=ApprovalAction.APPROVE),
+                actor_id=actor_id,
+            )
+            assert result is not None and result.gate is not None
+            assert result.status == "GATE_REJECTED"
+            price_check = next(
+                check for check in result.gate.checks if check.code.value == "PRICE_BAND"
+            )
+            assert price_check.passed is False
+    finally:
+        async with database.session_factory() as cleanup:
+            await cleanup.execute(delete(AuditEvent).where(AuditEvent.actor_id == actor_id))
+            await cleanup.execute(
+                delete(PaperAccountRecord).where(PaperAccountRecord.actor_id == actor_id)
+            )
+            await cleanup.execute(
+                delete(PerpMarketSnapshot).where(
+                    PerpMarketSnapshot.source_id.in_(
+                        [f"test:approval-old:{run_id}", f"test:approval-latest:{run_id}"]
+                    )
+                )
+            )
+            await cleanup.execute(delete(AnalysisRun).where(AnalysisRun.id == run_id))
+            await cleanup.commit()
+        await database.dispose()
 
 
 async def test_paper_fill_persists_lifecycle_partial_fills_and_protective_stop() -> None:
@@ -456,6 +551,26 @@ def _intent(*, symbol: str = "TSTEXE") -> OrderIntent:
         time_in_force=TimeInForce.GTC,
         thesis="Integration fixture",
         invalidation_condition="Protective stop",
+    )
+
+
+def _market_snapshot(
+    *, source_id: str, symbol: str, available_at: datetime, mark: Decimal
+) -> PerpMarketSnapshot:
+    return PerpMarketSnapshot(
+        source_id=source_id,
+        source="HYPERLIQUID",
+        network="MAINNET",
+        symbol=symbol,
+        observed_at=available_at,
+        available_at=available_at,
+        ingested_at=available_at,
+        mark_price=mark,
+        oracle_price=mark,
+        mid_price=mark,
+        funding_rate=Decimal("0.00001"),
+        open_interest=Decimal("25000"),
+        day_notional_volume=Decimal("123456789"),
     )
 
 

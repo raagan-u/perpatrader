@@ -9,6 +9,7 @@ from perpatrader.application.market_data import CollectMarketEvidenceService
 from perpatrader.application.pipeline import AgentPipelineService, PipelineBudgetConfig
 from perpatrader.application.preparation import PrepareRunService
 from perpatrader.application.runs import RunService
+from perpatrader.domain.market import LiveMarketReader
 from perpatrader.domain.risk import Network
 from perpatrader.infrastructure.account_capacity import (
     HyperliquidSizingAccountCapacitySource,
@@ -41,6 +42,12 @@ def get_market_evidence_service(
         request.app.state.market_source,
         SqlAlchemyMarketDataRepository(session),
     )
+
+
+def get_live_market_reader(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> LiveMarketReader:
+    return SqlAlchemyMarketDataRepository(session)
 
 
 def get_prepare_run_service(

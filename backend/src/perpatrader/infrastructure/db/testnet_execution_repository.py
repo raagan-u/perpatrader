@@ -38,7 +38,6 @@ from perpatrader.infrastructure.db.execution_repository import (
 from perpatrader.infrastructure.db.models import (
     AnalysisRun,
     ApprovalRecord,
-    EvidenceItem,
     ExecutionControlRecord,
     FillRecord,
     GateCheckRecord,
@@ -86,19 +85,17 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             .order_by(OrderIntentRecord.revision.desc())
             .limit(1)
         )
-        context = await self.session.scalar(
-            select(EvidenceItem).where(
-                EvidenceItem.run_id == run_id, EvidenceItem.kind == "PERP_CONTEXT"
-            )
-        )
-        if intent_row is None or context is None:
+        if intent_row is None:
+            return None
+        context = await self._latest_market_context(run, intent_row.symbol)
+        if context is None:
             return None
         state = await asyncio.to_thread(self.gateway.account_state)
         positions = _positions(state)
         notionals = {item.symbol: abs(item.quantity * item.mark_price) for item in positions}
         return ExecutionCandidate(
             intent=_intent(intent_row),
-            mark_price=Decimal(str(context.payload["mark_price"])),
+            mark_price=context.mark_price,
             market_available_at=context.available_at,
             daily_pnl=Decimal("0"),
             current_position_notional=notionals.get(intent_row.symbol, Decimal("0")),
@@ -124,6 +121,22 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         if not gate.passed:
             run.status = "GATE_REJECTED"
             run.proposal_disposition = "GATE_REJECTED"
+            payload = {
+                "network": "TESTNET",
+                "status": run.status,
+                "gate": gate.model_dump(mode="json"),
+                "intent": intent.model_dump(mode="json"),
+                "order_id": None,
+                "fill_id": None,
+                "execution_mark_price": str(candidate.mark_price),
+                "market_available_at": candidate.market_available_at.isoformat(),
+            }
+            self.session.add_all(
+                [
+                    RunEvent(run_id=run_id, event_type="GATE_REJECTED", payload=payload),
+                    _audit(actor_id, "GATE_REJECTED", run_id, payload),
+                ]
+            )
             await self.session.commit()
             return ApprovalResult(
                 run_id=run_id,
@@ -232,6 +245,8 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             "fill_id": str(fill_id) if fill_id else None,
             "venue_order_id": order.venue_order_id,
             "client_order_id": order.client_order_id,
+            "execution_mark_price": str(candidate.mark_price),
+            "market_available_at": candidate.market_available_at.isoformat(),
         }
         self.session.add_all(
             [

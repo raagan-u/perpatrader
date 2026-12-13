@@ -12,6 +12,7 @@ import type {
   Approval,
   Desk,
   LiveFeedStatus,
+  LiveMarketQuote,
   MarketCollection,
   Pipeline,
   Reconciliation,
@@ -52,6 +53,7 @@ export function TradingDesk() {
   const [approval, setApproval] = useState<Approval | null>(null);
   const [desk, setDesk] = useState<Desk | null>(null);
   const [liveFeed, setLiveFeed] = useState<LiveFeedStatus | null>(null);
+  const [liveQuote, setLiveQuote] = useState<LiveMarketQuote | null>(null);
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [size, setSize] = useState("1000");
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -106,6 +108,34 @@ export function TradingDesk() {
     const interval = window.setInterval(() => void refresh(true), 15_000);
     return () => window.clearInterval(interval);
   }, [refresh, token]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    let inFlight = false;
+    const updateQuote = async () => {
+      if (!active || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const quote = await apiJson<LiveMarketQuote>(
+          token,
+          `/api/v1/market/${selectedSymbol}/quote`,
+          { cache: "no-store" },
+        );
+        if (active) setLiveQuote(quote);
+      } catch {
+        // Feed health is rendered separately; a missing quote must not log the trader out.
+      } finally {
+        inFlight = false;
+      }
+    };
+    void updateQuote();
+    const interval = window.setInterval(() => void updateQuote(), 1_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [selectedSymbol, token]);
 
   useEffect(() => {
     if (!token || !historyRun) return;
@@ -384,6 +414,7 @@ export function TradingDesk() {
             pipeline={pipeline}
             approval={approval}
             market={market}
+            liveQuote={liveQuote}
             preparation={preparation}
             phase={phase}
             busy={busyAction === "run" || busyAction === "approval"}

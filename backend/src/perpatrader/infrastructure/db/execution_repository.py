@@ -38,7 +38,6 @@ from perpatrader.infrastructure.db.models import (
     AnalysisRun,
     ApprovalRecord,
     AuditEvent,
-    EvidenceItem,
     FillRecord,
     GateCheckRecord,
     GateDecisionRecord,
@@ -75,12 +74,10 @@ class SqlAlchemyExecutionStore:
             .order_by(OrderIntentRecord.revision.desc())
             .limit(1)
         )
-        context = await self.session.scalar(
-            select(EvidenceItem).where(
-                EvidenceItem.run_id == run_id, EvidenceItem.kind == "PERP_CONTEXT"
-            )
-        )
-        if intent_row is None or context is None:
+        if intent_row is None:
+            return None
+        context = await self._latest_market_context(run, intent_row.symbol)
+        if context is None:
             return None
         account = await self._account(actor_id, refresh=True)
         positions = (
@@ -93,7 +90,7 @@ class SqlAlchemyExecutionStore:
         }
         return ExecutionCandidate(
             intent=_intent(intent_row),
-            mark_price=Decimal(str(context.payload["mark_price"])),
+            mark_price=context.mark_price,
             market_available_at=context.available_at,
             daily_pnl=account.daily_pnl,
             current_position_notional=notionals.get(intent_row.symbol, Decimal("0")),
@@ -314,6 +311,8 @@ class SqlAlchemyExecutionStore:
             "intent": intent.model_dump(mode="json"),
             "order_id": str(order_id) if order_id else None,
             "fill_id": str(fill_id) if fill_id else None,
+            "execution_mark_price": str(candidate.mark_price),
+            "market_available_at": candidate.market_available_at.isoformat(),
         }
         self.session.add_all(
             [
@@ -330,6 +329,20 @@ class SqlAlchemyExecutionStore:
             order_id=order_id,
             fill_id=fill_id,
             message=message,
+        )
+
+    async def _latest_market_context(
+        self, run: AnalysisRun, symbol: str
+    ) -> PerpMarketSnapshot | None:
+        return await self.session.scalar(
+            select(PerpMarketSnapshot)
+            .where(
+                PerpMarketSnapshot.network == run.analysis_network,
+                PerpMarketSnapshot.symbol == symbol,
+                PerpMarketSnapshot.available_at <= datetime.now(UTC),
+            )
+            .order_by(PerpMarketSnapshot.available_at.desc())
+            .limit(1)
         )
 
     async def desk(self, actor_id: str, *, model_profile: str) -> DeskSnapshot:

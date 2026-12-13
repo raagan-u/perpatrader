@@ -128,6 +128,19 @@ class LiveFeedStatus(DomainModel):
     last_error: str | None
 
 
+class LiveMarketQuote(DomainModel):
+    source: str
+    network: str
+    symbol: str
+    observed_at: AwareDatetime
+    available_at: AwareDatetime
+    mark_price: Decimal = Field(gt=0)
+    oracle_price: Decimal = Field(gt=0)
+    mid_price: Decimal | None
+    funding_rate: Decimal
+    open_interest: Decimal = Field(ge=0)
+
+
 class PointInTimeMarketData(DomainModel):
     source: str
     network: str
@@ -149,6 +162,10 @@ class MarketDataRepository(Protocol):
     async def store(self, batch: MarketEvidenceBatch) -> None: ...
 
     async def store_live(self, update: LiveMarketUpdate) -> None: ...
+
+
+class LiveMarketReader(Protocol):
+    async def latest_quote(self, *, symbol: str, network: str) -> LiveMarketQuote | None: ...
 
 
 class PointInTimeMarketRepository(Protocol):

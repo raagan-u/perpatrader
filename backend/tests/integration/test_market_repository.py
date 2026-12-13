@@ -92,8 +92,12 @@ async def test_store_live_market_update_is_idempotent() -> None:
             repository = SqlAlchemyMarketDataRepository(session)
             await repository.store_live(update)
             await repository.store_live(update)
+            quote = await repository.latest_quote(symbol="TSTLIVE", network="MAINNET")
 
             assert await _count(session, PerpMarketSnapshot, "test:live:context") == 1
+            assert quote is not None
+            assert quote.mark_price == Decimal("100001")
+            assert quote.available_at == now
     finally:
         async with database.session_factory() as cleanup:
             await cleanup.execute(

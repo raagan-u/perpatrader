@@ -313,6 +313,6 @@ class ApprovalExecutionService:
             max_leverage=3,
             max_daily_loss=Decimal("2000"),
             max_price_deviation_bps=Decimal("50"),
-            market_max_age_seconds=300,
+            market_max_age_seconds=30,
             account_max_age_seconds=300,
         )

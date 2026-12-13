@@ -82,6 +82,10 @@ curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
 # Inspect WebSocket health independently from ordinary API health.
 curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
   http://localhost:8000/api/v1/market/live/status
+
+# Read the newest persisted mark used by the authenticated desk UI.
+curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  http://localhost:8000/api/v1/market/BTC/quote
 ```
 
 The web header reports API and market-WebSocket health separately. `STALE`, `RECONNECTING` or
@@ -122,7 +126,11 @@ Judge's market outcome and mark only the proposal as failed.
 
 The approval endpoint accepts `APPROVE` or `REJECT`; an optional lower `notional` creates a new
 immutable intent revision. Approval is not execution authority by itself: every approved revision
-must pass the code-only risk gate before the paper venue creates a fill.
+must pass the code-only risk gate before reaching a venue. At the instant of approval the backend
+loads the newest persisted Hyperliquid mark, requires it to be no more than 30 seconds old, and
+rechecks the reviewed limit against the 50-bps price band. It never silently reprices the immutable
+intent; excessive drift rejects the proposal and is stored with the execution-time mark in the audit
+event.
 
 Paper orders persist the complete lifecycle from intent through acknowledgement and terminal state.
 An entry is deliberately split into partial and final fills, and a reduce-only protective stop rests

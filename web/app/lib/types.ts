@@ -234,6 +234,19 @@ export type LiveFeedStatus = {
   last_error: string | null;
 };
 
+export type LiveMarketQuote = {
+  source: string;
+  network: string;
+  symbol: string;
+  observed_at: string;
+  available_at: string;
+  mark_price: string;
+  oracle_price: string;
+  mid_price: string | null;
+  funding_rate: string;
+  open_interest: string;
+};
+
 export type ReadinessCheck = {
   name: string;
   critical: boolean;
