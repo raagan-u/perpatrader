@@ -18,7 +18,7 @@ make dev
 - API health: <http://localhost:8000/health>
 - API docs: <http://localhost:8000/docs>
 
-The default profile uses the paper network and needs no exchange or paid-model key. See `ARCHITECTURE.md` for the implementation contract and `DECISIONS.md` for the bounded trade-offs.
+The default profile uses the paper network and needs no exchange or paid-model key. Docker Compose forwards model, budget and optional testnet settings from `.env` only to the API service; wallet secrets are never sent to the browser. See `ARCHITECTURE.md` for the implementation contract and `DECISIONS.md` for the bounded trade-offs.
 
 ### Hyperliquid testnet execution
 
@@ -37,7 +37,7 @@ Prepare the account before starting the API:
 3. Put the agent wallet private key in `HYPERLIQUID_TESTNET_PRIVATE_KEY`; put the master account address—not the agent address—in `HYPERLIQUID_TESTNET_ACCOUNT_ADDRESS`.
 4. Keep both values in the process secret store. Never commit them, place them in frontend configuration, or expose them to model prompts.
 
-The backend is pinned to the SDK's testnet URL and refuses startup if `EXECUTION_NETWORK=MAINNET`, if the network is unknown, if either testnet secret is absent, or if the private key belongs to the master account. API responses and the UI label live venue activity as **TESTNET · TEST FUNDS**.
+The backend is pinned to the SDK's testnet URL and refuses startup if `EXECUTION_NETWORK=MAINNET`, if the network is unknown, if either testnet secret is absent, or if the private key belongs to the master account. API responses and the UI label live venue activity as **TESTNET · TEST FUNDS**. Testnet proposals use live account value for their loss budget and cannot exceed either the desk's $5,000 cap or live withdrawable margin multiplied by configured leverage.
 
 Sign in to the local web desk with the value of `TRADER_API_TOKEN` (the Compose default is
 `local-dev-trader-token`). From there a reviewer can run the complete evidence → agents → approval
@@ -52,7 +52,7 @@ web/       Next.js application
 
 Run backend tests with `uv run --project backend pytest -c backend/pyproject.toml` and frontend type checks with `pnpm --dir web typecheck`.
 
-Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The default URL targets the Compose PostgreSQL service from the host; containers receive the internal `db` hostname through `compose.yaml`.
+Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The example URL targets the published PostgreSQL port from the host; containers receive the internal `db` hostname through `compose.yaml`.
 
 Run endpoints require `Authorization: Bearer $TRADER_API_TOKEN`; health remains public. The initial bearer represents the single authenticated trader and is translated into capabilities server-side. It is a development bootstrap, not the future viewer/trader/admin identity provider.
 
