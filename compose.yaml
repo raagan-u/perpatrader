@@ -21,7 +21,9 @@ services:
     environment:
       APP_ENV: development
       DATABASE_URL: postgresql+asyncpg://perpatrader:perpatrader@db:5432/perpatrader
-      EXECUTION_NETWORK: paper
+      EXECUTION_NETWORK: ${EXECUTION_NETWORK:-paper}
+      HYPERLIQUID_TESTNET_PRIVATE_KEY: ${HYPERLIQUID_TESTNET_PRIVATE_KEY:-}
+      HYPERLIQUID_TESTNET_ACCOUNT_ADDRESS: ${HYPERLIQUID_TESTNET_ACCOUNT_ADDRESS:-}
       MODEL_PROFILE: demo
       TRADER_API_TOKEN: ${TRADER_API_TOKEN:-local-dev-trader-token}
     depends_on:
