@@ -53,7 +53,7 @@ class OpenRouterStructuredProvider:
         base_url: str,
         timeout_seconds: float,
         max_output_tokens: int = 2_000,
-        reasoning_effort: str | None = "low",
+        reasoning_effort: str | None = None,
         role_models: dict[str, str] | None = None,
     ) -> None:
         self.api_key = api_key
@@ -122,7 +122,8 @@ class OpenRouterStructuredProvider:
                         detail=detail,
                     ) from exc
                 payload = cast(dict[str, Any], response.json())
-                content = payload["choices"][0]["message"]["content"]
+                choice = payload["choices"][0]
+                content = choice["message"].get("content")
                 usage = payload.get("usage", {})
                 total_input_tokens += int(usage.get("prompt_tokens", 0))
                 total_output_tokens += int(usage.get("completion_tokens", 0))
@@ -146,6 +147,36 @@ class OpenRouterStructuredProvider:
                         "max_output_tokens": self.max_output_tokens,
                     },
                 )
+                if not isinstance(content, str) or not content.strip():
+                    actual_model = str(payload.get("model", selected_model))
+                    finish_reason = str(choice.get("finish_reason", "unknown"))[:80]
+                    logger.warning(
+                        "openrouter_empty_structured_response",
+                        extra={
+                            "event": "openrouter_empty_structured_response",
+                            "stage": stage,
+                            "model": actual_model,
+                            "attempt": attempt,
+                            "finish_reason": finish_reason,
+                        },
+                    )
+                    if attempt == 2:
+                        raise ModelProviderRequestError(
+                            status_code=502,
+                            detail=(
+                                f"{actual_model} returned no structured content "
+                                f"(finish_reason={finish_reason})"
+                            ),
+                        )
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Return only the JSON object required by the supplied schema."
+                            ),
+                        }
+                    )
+                    continue
                 try:
                     output = output_type.model_validate_json(content)
                 except ValidationError as exc:

@@ -65,6 +65,7 @@ async def test_openrouter_repairs_invalid_schema_once_and_accounts_for_both_call
         model="test/model",
         base_url="https://openrouter.test/api/v1",
         timeout_seconds=1,
+        reasoning_effort="low",
     )
 
     call = await provider.generate(
@@ -84,6 +85,80 @@ async def test_openrouter_repairs_invalid_schema_once_and_accounts_for_both_call
     assert client.requests[0]["reasoning"] == {"effort": "low", "exclude": True}
     repair_message = client.requests[1]["messages"][-1]["content"]
     assert "Validation errors" in repair_message
+
+
+@pytest.mark.asyncio
+async def test_openrouter_retries_empty_content_then_returns_typed_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    empty = _response(None, prompt_tokens=10, completion_tokens=2, cost=0.01)
+    valid = _response(
+        json.dumps(
+            {
+                "outcome": "NO_TRADE",
+                "confidence": 65,
+                "summary": "No cost-adjusted edge.",
+                "evidence_ids": ["evidence-1"],
+                "no_trade_reason": "Expected reward does not cover costs.",
+            }
+        ),
+        prompt_tokens=12,
+        completion_tokens=8,
+        cost=0.02,
+    )
+    client = FakeClient([empty, valid])
+    monkeypatch.setattr(
+        "perpatrader.infrastructure.models.httpx.AsyncClient", lambda **_kwargs: client
+    )
+    provider = OpenRouterStructuredProvider(
+        api_key="test-key",
+        model="test/model",
+        base_url="https://openrouter.test/api/v1",
+        timeout_seconds=1,
+    )
+
+    call = await provider.generate(
+        PipelineDecision,
+        stage="JUDGE",
+        system_prompt="Return the schema.",
+        input_payload={"evidence_ids": ["evidence-1"]},
+    )
+
+    assert call.attempts == 2
+    assert call.output.outcome == "NO_TRADE"
+    assert "reasoning" not in client.requests[0]
+    assert client.requests[1]["messages"][-1]["content"].startswith("Return only the JSON")
+
+
+@pytest.mark.asyncio
+async def test_openrouter_reports_repeated_empty_content_as_provider_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeClient(
+        [
+            _response(None, prompt_tokens=10, completion_tokens=2, cost=0.01),
+            _response(None, prompt_tokens=10, completion_tokens=2, cost=0.01),
+        ]
+    )
+    monkeypatch.setattr(
+        "perpatrader.infrastructure.models.httpx.AsyncClient", lambda **_kwargs: client
+    )
+    provider = OpenRouterStructuredProvider(
+        api_key="test-key",
+        model="test/model",
+        base_url="https://openrouter.test/api/v1",
+        timeout_seconds=1,
+    )
+
+    with pytest.raises(ModelProviderRequestError, match="returned no structured content") as error:
+        await provider.generate(
+            PipelineDecision,
+            stage="JUDGE",
+            system_prompt="Return the schema.",
+            input_payload={},
+        )
+
+    assert error.value.status_code == 502
 
 
 @pytest.mark.asyncio
@@ -164,7 +239,7 @@ async def test_openrouter_wraps_rejection_with_safe_provider_detail(
 
 
 def _response(
-    content: str, *, prompt_tokens: int, completion_tokens: int, cost: float
+    content: str | None, *, prompt_tokens: int, completion_tokens: int, cost: float
 ) -> FakeResponse:
     return FakeResponse(
         {

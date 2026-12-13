@@ -34,6 +34,7 @@ def test_blank_compose_testnet_values_do_not_break_paper() -> None:
 
 
 def test_model_generation_limits_are_bounded_and_reasoning_is_configurable() -> None:
+    assert Settings.model_fields["openrouter_reasoning_effort"].default is None
     settings = Settings(
         model_maximum_output_tokens=1_500,
         openrouter_reasoning_effort="",
