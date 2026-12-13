@@ -3,13 +3,15 @@ import { useMemo, useState } from "react";
 import { AnimatedNumber } from "../components/animated-number";
 import { Badge } from "../components/ui";
 import { money, shortId, shortTime, sumCost, title } from "../lib/format";
-import type { Approval, Artifact, Intent, MarketCollection, Pipeline, Run, RunPreparation } from "../lib/types";
+import type { Approval, Artifact, Intent, LiveMarketQuote, MarketCollection, Pipeline, Run, RunPreparation } from "../lib/types";
 
 const symbols = ["BTC", "ETH", "SOL"] as const;
 const analysts = ["MARKET_ANALYST", "DERIVATIVES_ANALYST", "SENTIMENT_ANALYST"];
 const debaters = ["BULL_RESEARCHER", "BEAR_RESEARCHER"];
-const deciders = ["JUDGE", "TRADER", "PORTFOLIO_MANAGER"];
-const agentTotal = analysts.length + debaters.length + deciders.length;
+const proposers = ["JUDGE", "TRADER"];
+const riskReviewers = ["RISK_ADVOCATE", "RISK_SKEPTIC"];
+const portfolio = ["PORTFOLIO_MANAGER"];
+const agentTotal = analysts.length + debaters.length + proposers.length + riskReviewers.length + portfolio.length;
 
 type EvidenceTab = "evidence" | "agents" | "debate";
 type TicketStep = "idle" | "confirm" | "resize" | "reject";
@@ -19,6 +21,7 @@ export function RunScreen({
   pipeline,
   approval,
   market,
+  liveQuote,
   preparation,
   phase,
   busy,
@@ -28,11 +31,13 @@ export function RunScreen({
   onSizeChange,
   onStart,
   onDecide,
+  executionNetwork,
 }: {
   activeRun: Run | null;
   pipeline: Pipeline | null;
   approval: Approval | null;
   market: MarketCollection | null;
+  liveQuote: LiveMarketQuote | null;
   preparation: RunPreparation | null;
   phase: string;
   busy: boolean;
@@ -42,6 +47,7 @@ export function RunScreen({
   onSizeChange: (value: string) => void;
   onStart: () => void;
   onDecide: (action: "APPROVE" | "REJECT", reason?: string) => void;
+  executionNetwork: string;
 }) {
   const [tab, setTab] = useState<EvidenceTab>("evidence");
   const artifacts = useMemo(() => new Map(pipeline?.artifacts.map((artifact) => [artifact.role, artifact])), [pipeline]);
@@ -83,11 +89,11 @@ export function RunScreen({
       <main className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_384px]">
         <div className="flex min-w-0 flex-col gap-3">
           <OutcomeCard activeRun={activeRun} pipeline={pipeline} approval={approval} preparation={preparation} phase={phase} busy={busy} />
-          <PlanCard symbol={selectedSymbol} market={market} intent={intent} />
+          <PlanCard symbol={selectedSymbol} market={market} liveQuote={liveQuote} intent={intent} />
         </div>
 
         {intent && pipeline ? (
-          <ApprovalTicket intent={intent} pipeline={pipeline} approval={approval} preparation={preparation} size={size} busy={busy} onSizeChange={onSizeChange} onDecide={onDecide} />
+          <ApprovalTicket intent={intent} pipeline={pipeline} approval={approval} preparation={preparation} liveQuote={liveQuote} size={size} busy={busy} onSizeChange={onSizeChange} onDecide={onDecide} executionNetwork={executionNetwork} />
         ) : (
           <section className="flex flex-col justify-center rounded-2xl bg-panel p-5" aria-label="Approval ticket">
             <h2 className="text-lg font-bold">Approval ticket</h2>
@@ -217,9 +223,11 @@ function Stage({ label, value }: { label: string; value: string }) {
   );
 }
 
-function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCollection | null; intent: Intent | null }) {
-  const mark = market ? Number(market.mark_price) : intent ? Number(intent.limit_price) : null;
-  const fundingPercent = market ? Number(market.funding_rate) * 100 : null;
+function PlanCard({ symbol, market, liveQuote, intent }: { symbol: string; market: MarketCollection | null; liveQuote: LiveMarketQuote | null; intent: Intent | null }) {
+  const live = liveQuote?.symbol === symbol ? liveQuote : null;
+  const mark = live ? Number(live.mark_price) : market ? Number(market.mark_price) : intent ? Number(intent.limit_price) : null;
+  const oraclePrice = live?.oracle_price ?? market?.oracle_price ?? null;
+  const fundingPercent = live ? Number(live.funding_rate) * 100 : market ? Number(market.funding_rate) * 100 : null;
   const levels = intent
     ? [
         { key: "target", label: "Target", value: Number(intent.take_profit), tone: "#8fdcb0", dash: "6 5" },
@@ -239,7 +247,7 @@ function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCo
         <span className="text-[34px] leading-tight font-bold">{mark !== null ? <AnimatedNumber value={mark} format={(value) => value.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} /> : "—"}</span>
         <span className="text-muted">{symbol} mark, USD</span>
         {fundingPercent !== null && <span className={fundingPercent > 0 ? "text-warning" : "text-positive"}>Funding {fundingPercent.toFixed(4)}%</span>}
-        {market && <span className="text-muted">Oracle {money(market.oracle_price)}</span>}
+        {oraclePrice !== null && <span className="text-muted">Oracle {money(oraclePrice)}</span>}
       </div>
       {levels.length > 0 && mark !== null ? (
         <div className="relative mt-5 min-h-[200px] flex-1">
@@ -262,7 +270,13 @@ function PlanCard({ symbol, market, intent }: { symbol: string; market: MarketCo
         </div>
       ) : (
         <div className="mt-5 grid flex-1 place-items-center rounded-xl border border-dashed border-line-strong px-6 text-center text-sm text-muted">
-          {market ? "Target, entry and stop appear here once a proposal exists." : "Run an analysis to collect a point-in-time market snapshot."}
+          {mark !== null ? "Live mark is moving. Entry, target and stop appear after analysis." : "Waiting for the first live market quote."}
+        </div>
+      )}
+      {live && (
+        <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-positive">
+          <span>● LIVE MARK · updated {shortTime(live.available_at)}</span>
+          <span>Open interest {Number(live.open_interest).toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
         </div>
       )}
       {market && (
@@ -280,19 +294,23 @@ function ApprovalTicket({
   pipeline,
   approval,
   preparation,
+  liveQuote,
   size,
   busy,
   onSizeChange,
   onDecide,
+  executionNetwork,
 }: {
   intent: Intent;
   pipeline: Pipeline;
   approval: Approval | null;
   preparation: RunPreparation | null;
+  liveQuote: LiveMarketQuote | null;
   size: string;
   busy: boolean;
   onSizeChange: (value: string) => void;
   onDecide: (action: "APPROVE" | "REJECT", reason?: string) => void;
+  executionNetwork: string;
 }) {
   const [step, setStep] = useState<TicketStep>("idle");
   const [draft, setDraft] = useState(Number(size));
@@ -303,6 +321,8 @@ function ApprovalTicket({
   const maxSize = Math.floor(Number(intent.notional));
   const notional = Number(size);
   const limit = Number(intent.limit_price);
+  const liveMark = liveQuote?.symbol === intent.symbol ? Number(liveQuote.mark_price) : null;
+  const entryDriftBps = liveMark === null ? null : Math.abs(liveMark - limit) / liveMark * 10_000;
   const downside = (notional * Math.abs(limit - Number(intent.stop_loss))) / limit;
   const upside = (notional * Math.abs(Number(intent.take_profit) - limit)) / limit;
   const quantity = notional / limit;
@@ -319,7 +339,7 @@ function ApprovalTicket({
           <span className="rounded-full border border-canvas px-2.5 py-0.5 text-xs font-bold">REV {intent.revision} · {shortId(intent.intent_id)}</span>
         </div>
         <div>
-          <div className="font-bold">{isLong ? "↗ BUY / LONG" : "↘ SELL / SHORT"} {intent.symbol} · PAPER · rev {intent.revision}</div>
+          <div className="font-bold">{isLong ? "↗ BUY / LONG" : "↘ SELL / SHORT"} {intent.symbol} · {executionNetwork} · rev {intent.revision}</div>
           <div className="flex flex-wrap items-baseline gap-x-2.5">
             <span className="text-[34px] leading-tight font-bold"><AnimatedNumber value={notional} format={money} /></span>
             <span>≈ {quantity.toFixed(5)} {intent.symbol} · {intent.leverage}×</span>
@@ -339,13 +359,18 @@ function ApprovalTicket({
         </div>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
           <dt>Order</dt><dd className="m-0 text-right font-bold">{title(intent.order_type)} {money(intent.limit_price)} · {intent.time_in_force}</dd>
+          <dt>Live mark</dt><dd className="m-0 text-right font-bold">{liveMark === null ? "Waiting…" : money(liveMark)}</dd>
+          <dt>Entry drift</dt><dd className={`m-0 text-right font-bold ${entryDriftBps !== null && entryDriftBps > 50 ? "text-negative" : ""}`}>{entryDriftBps === null ? "—" : `${entryDriftBps.toFixed(1)} bps · ${entryDriftBps > 50 ? "gate will reject" : "within gate"}`}</dd>
           <dt>Reduce-only</dt><dd className="m-0 text-right font-bold">{intent.reduce_only ? "Yes" : "No"}</dd>
           <dt>Reward / risk</dt><dd className="m-0 text-right font-bold">{downside > 0 ? `${(upside / downside).toFixed(2)}R` : "—"}</dd>
+          <dt>Loss budget</dt><dd className="m-0 text-right font-bold">{pipeline.sizing ? money(pipeline.sizing.risk_budget) : "—"}</dd>
+          <dt>ATR stop</dt><dd className="m-0 text-right font-bold">{pipeline.sizing ? `${money(pipeline.sizing.atr)} × 1.5` : "—"}</dd>
           <dt>Crowding</dt><dd className="m-0 text-right font-bold">{crowding ? `${crowding.score ?? "—"} · ${title(crowding.label ?? crowding.status)}` : "Not available"}</dd>
         </dl>
         <div className="space-y-0.5 border-t border-canvas/35 pt-2 text-xs">
           <div><b>Thesis:</b> {intent.thesis}</div>
           <div><b>Invalid if:</b> {intent.invalidation_condition}</div>
+          {pipeline.risk_reviews.map((risk) => <div key={risk.role}><b>{title(risk.role)} · {risk.verdict.toLowerCase()}:</b> {risk.summary}{risk.maximum_notional ? ` · cap ${money(risk.maximum_notional)}` : ""}</div>)}
           {review && <div><b>PM {review.action.toLowerCase()}:</b> {review.rationale}</div>}
         </div>
         <button
@@ -371,7 +396,7 @@ function ApprovalTicket({
         )}
         {!done && step === "confirm" && (
           <Panel>
-            <b>Submit {isLong ? "BUY" : "SELL"} {money(notional)} {intent.symbol} to PAPER?</b>
+            <b>Submit {isLong ? "BUY" : "SELL"} {money(notional)} {intent.symbol} to {executionNetwork}?</b>
             <span className="text-[13px]">The risk gate runs again first. Approval does not guarantee a fill.</span>
             <PanelButton primary onClick={() => { setStep("idle"); onDecide("APPROVE"); }} disabled={busy}>Confirm approval</PanelButton>
             <PanelButton onClick={() => setStep("idle")}>Back</PanelButton>
@@ -396,7 +421,7 @@ function ApprovalTicket({
         )}
         {done && (
           <div className="animate-scale-in rounded-2xl bg-canvas p-4 text-ink" role="status">
-            <b>{filled ? "✓ Approved, filled on paper" : approval?.status === "REJECTED" ? "Proposal rejected" : `✕ ${title(approval?.status ?? "stopped")}`}</b>
+            <b>{filled ? `✓ Approved, filled on ${executionNetwork}` : approval?.status === "REJECTED" ? "Proposal rejected" : `✕ ${title(approval?.status ?? "stopped")}`}</b>
             <div className="mt-1 text-[13px]">{approval?.message}</div>
           </div>
         )}
@@ -548,7 +573,11 @@ function AgentsTab({ artifacts }: { artifacts: Map<string, Artifact> }) {
       <AgentGroup heading="Step 1 · three analysts in parallel (open for full report)" roles={analysts} artifacts={artifacts} expandable />
       <div className="flex flex-wrap gap-x-5 gap-y-2.5">
         <div className="flex-[2_1_300px]"><AgentGroup heading="Step 2 · debate in parallel" roles={debaters} artifacts={artifacts} /></div>
-        <div className="flex-[3_1_460px]"><AgentGroup heading="Step 3 · decide, propose, review" roles={deciders} artifacts={artifacts} /></div>
+        <div className="flex-[2_1_300px]"><AgentGroup heading="Step 3 · decide and size in code" roles={proposers} artifacts={artifacts} /></div>
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-2.5">
+        <div className="flex-[2_1_360px]"><AgentGroup heading="Step 4 · opposing risk reviews in parallel" roles={riskReviewers} artifacts={artifacts} /></div>
+        <div className="flex-[1_1_220px]"><AgentGroup heading="Step 5 · portfolio verdict" roles={portfolio} artifacts={artifacts} /></div>
       </div>
     </div>
   );

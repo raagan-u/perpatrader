@@ -11,6 +11,8 @@ import { money } from "./lib/format";
 import type {
   Approval,
   Desk,
+  LiveFeedStatus,
+  LiveMarketQuote,
   MarketCollection,
   Pipeline,
   Reconciliation,
@@ -50,6 +52,8 @@ export function TradingDesk() {
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [approval, setApproval] = useState<Approval | null>(null);
   const [desk, setDesk] = useState<Desk | null>(null);
+  const [liveFeed, setLiveFeed] = useState<LiveFeedStatus | null>(null);
+  const [liveQuote, setLiveQuote] = useState<LiveMarketQuote | null>(null);
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [size, setSize] = useState("1000");
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -82,12 +86,14 @@ export function TradingDesk() {
     if (!token) return;
     if (!silent) setBusyAction("refresh");
     try {
-      const [nextDesk, nextRuns] = await Promise.all([
+      const [nextDesk, nextRuns, nextLiveFeed] = await Promise.all([
         apiJson<Desk>(token, "/api/v1/desk"),
         apiJson<Run[]>(token, "/api/v1/runs"),
+        apiJson<LiveFeedStatus>(token, "/api/v1/market/live/status"),
       ]);
       setDesk(nextDesk);
       setRuns(nextRuns);
+      setLiveFeed(nextLiveFeed);
       setConnected(true);
       setHistoryRun((current) => current ?? nextRuns[0] ?? null);
     } catch (cause) {
@@ -102,6 +108,34 @@ export function TradingDesk() {
     const interval = window.setInterval(() => void refresh(true), 15_000);
     return () => window.clearInterval(interval);
   }, [refresh, token]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    let inFlight = false;
+    const updateQuote = async () => {
+      if (!active || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const quote = await apiJson<LiveMarketQuote>(
+          token,
+          `/api/v1/market/${selectedSymbol}/quote`,
+          { cache: "no-store" },
+        );
+        if (active) setLiveQuote(quote);
+      } catch {
+        // Feed health is rendered separately; a missing quote must not log the trader out.
+      } finally {
+        inFlight = false;
+      }
+    };
+    void updateQuote();
+    const interval = window.setInterval(() => void updateQuote(), 1_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [selectedSymbol, token]);
 
   useEffect(() => {
     if (!token || !historyRun) return;
@@ -131,13 +165,15 @@ export function TradingDesk() {
     setError(null);
     setBusyAction("sign-in");
     try {
-      const [nextDesk, nextRuns] = await Promise.all([
+      const [nextDesk, nextRuns, nextLiveFeed] = await Promise.all([
         apiJson<Desk>(candidate, "/api/v1/desk"),
         apiJson<Run[]>(candidate, "/api/v1/runs"),
+        apiJson<LiveFeedStatus>(candidate, "/api/v1/market/live/status"),
       ]);
       setToken(candidate);
       setDesk(nextDesk);
       setRuns(nextRuns);
+      setLiveFeed(nextLiveFeed);
       setHistoryRun(nextRuns[0] ?? null);
       setConnected(true);
     } catch (cause) {
@@ -297,9 +333,9 @@ export function TradingDesk() {
       setNotice(
         activating
           ? flattenOnKill
-            ? "Kill switch activated and paper positions flattened."
+            ? `Kill switch activated and ${nextDesk.network} positions flattened.`
             : "Kill switch activated. New exposure is blocked; protective orders remain."
-          : "Paper trading re-armed.",
+          : `${nextDesk.network} trading re-armed.`,
       );
       setKillDialogOpen(false);
       setFlattenOnKill(false);
@@ -356,10 +392,11 @@ export function TradingDesk() {
 
   const busy = busyAction !== null;
   const killActive = desk?.account.kill_switch_active ?? false;
+  const executionNetwork = desk?.network ?? activeRun?.execution_network ?? "PAPER";
 
   return (
     <>
-      <AppShell activeTab={tab} desk={desk} busy={busy} connected={connected} onNavigate={navigate} onKill={() => setKillDialogOpen(true)}>
+      <AppShell activeTab={tab} desk={desk} liveFeed={liveFeed} busy={busy} connected={connected} onNavigate={navigate} onKill={() => setKillDialogOpen(true)}>
         {error && (
           <div className="animate-slide-down mb-4 flex items-start justify-between gap-3 rounded-lg border border-negative/40 bg-negative/10 p-3 text-xs text-negative" role="alert">
             <div><strong className="block text-ink">Action stopped safely</strong><span className="mt-1 block">{error}</span></div>
@@ -377,6 +414,7 @@ export function TradingDesk() {
             pipeline={pipeline}
             approval={approval}
             market={market}
+            liveQuote={liveQuote}
             preparation={preparation}
             phase={phase}
             busy={busyAction === "run" || busyAction === "approval"}
@@ -386,6 +424,7 @@ export function TradingDesk() {
             onSizeChange={setSize}
             onStart={startRun}
             onDecide={decide}
+            executionNetwork={executionNetwork}
           />
         )}
         {tab === "desk" && (
@@ -426,10 +465,10 @@ export function TradingDesk() {
       <ConfirmDialog
         open={killDialogOpen}
         eyebrow={killActive ? "Re-arm trading" : "Emergency control"}
-        title={killActive ? "Allow new paper exposure again?" : "Activate the kill switch?"}
-        description={killActive ? "Re-arming permits newly approved orders to reach the paper venue again." : "New exposure is blocked immediately. Entry orders are cancelled and venue protection remains active unless you explicitly flatten."}
-        details={!killActive ? <label className="flex cursor-pointer items-start gap-3"><input className="mt-0.5 accent-negative" type="checkbox" checked={flattenOnKill} onChange={(event) => setFlattenOnKill(event.target.checked)} /><span><strong className="block text-ink">Also flatten open positions</strong><small className="mt-1 block leading-4 text-muted">Creates reduce-only paper fills and releases margin. This is explicit and audited.</small></span></label> : undefined}
-        confirmLabel={killActive ? "Re-arm paper desk" : flattenOnKill ? "Kill and flatten" : "Activate kill switch"}
+        title={killActive ? `Allow new ${executionNetwork} exposure again?` : "Activate the kill switch?"}
+        description={killActive ? `Re-arming permits newly approved orders to reach the ${executionNetwork} venue again.` : "New exposure is blocked immediately. Entry orders are cancelled and venue protection remains active unless you explicitly flatten."}
+        details={!killActive ? <label className="flex cursor-pointer items-start gap-3"><input className="mt-0.5 accent-negative" type="checkbox" checked={flattenOnKill} onChange={(event) => setFlattenOnKill(event.target.checked)} /><span><strong className="block text-ink">Also flatten open positions</strong><small className="mt-1 block leading-4 text-muted">Creates reduce-only {executionNetwork} orders. This is explicit and audited.</small></span></label> : undefined}
+        confirmLabel={killActive ? `Re-arm ${executionNetwork} desk` : flattenOnKill ? "Kill and flatten" : "Activate kill switch"}
         confirmTone={killActive ? "primary" : "danger"}
         busy={busyAction === "kill-switch"}
         onConfirm={() => void updateKillSwitch()}
@@ -440,7 +479,7 @@ export function TradingDesk() {
         open={pendingReduction !== null}
         eyebrow="Reduce-only execution"
         title={pendingReduction ? `${pendingReduction.fraction === 1 ? "Close" : `Reduce ${pendingReduction.fraction * 100}% of`} ${pendingReduction.symbol}?` : "Reduce position?"}
-        description="This creates a typed reduce-only intent and passes it through the deterministic gate before paper execution. The position cannot flip."
+        description={`This creates a typed reduce-only intent and passes it through the deterministic gate before ${executionNetwork} execution. The position cannot flip.`}
         confirmLabel={pendingReduction?.fraction === 1 ? "Confirm full close" : "Confirm reduction"}
         confirmTone="danger"
         busy={busyAction?.startsWith("reduce:") ?? false}
@@ -461,9 +500,23 @@ function pipelineFromEvents(run: Run, events: RunEvent[]): Pipeline | null {
     status: typeof payload.status === "string" ? payload.status : run.status,
     decision: payload.decision as Pipeline["decision"],
     intent: isRecord(payload.intent) ? (payload.intent as Pipeline["intent"]) : null,
+    sizing: isRecord(payload.sizing) ? (payload.sizing as Pipeline["sizing"]) : null,
+    risk_reviews: Array.isArray(payload.risk_reviews)
+      ? (payload.risk_reviews as Pipeline["risk_reviews"])
+      : [],
     portfolio_review: isRecord(payload.portfolio_review)
       ? (payload.portfolio_review as Pipeline["portfolio_review"])
       : null,
+    budget: isRecord(payload.budget)
+      ? (payload.budget as Pipeline["budget"])
+      : {
+          call_limit: 0,
+          calls_used: 0,
+          token_limit: 0,
+          tokens_used: 0,
+          cost_limit_usd: "0",
+          cost_used_usd: "0",
+        },
     artifacts: payload.agents as Pipeline["artifacts"],
   };
 }
@@ -471,7 +524,7 @@ function pipelineFromEvents(run: Run, events: RunEvent[]): Pipeline | null {
 function approvalFromEvents(run: Run, events: RunEvent[]): Approval | null {
   const event = [...events]
     .reverse()
-    .find((candidate) => ["PAPER_ORDER_FILLED", "GATE_REJECTED"].includes(candidate.event_type));
+    .find((candidate) => ["PAPER_ORDER_FILLED", "TESTNET_ORDER_ACKNOWLEDGED", "GATE_REJECTED"].includes(candidate.event_type));
   if (!event || !isRecord(event.payload.intent)) return null;
   return {
     run_id: run.id,
@@ -480,7 +533,11 @@ function approvalFromEvents(run: Run, events: RunEvent[]): Approval | null {
     gate: isRecord(event.payload.gate) ? (event.payload.gate as Approval["gate"]) : null,
     order_id: typeof event.payload.order_id === "string" ? event.payload.order_id : null,
     fill_id: typeof event.payload.fill_id === "string" ? event.payload.fill_id : null,
-    message: event.event_type === "PAPER_ORDER_FILLED" ? "Approved proposal filled on paper." : "The deterministic gate rejected this proposal.",
+    message: event.event_type === "PAPER_ORDER_FILLED"
+      ? "Approved proposal filled on paper."
+      : event.event_type === "TESTNET_ORDER_ACKNOWLEDGED"
+        ? "TESTNET venue acknowledged the approved proposal. Test funds only."
+        : "The deterministic gate rejected this proposal.",
   };
 }
 

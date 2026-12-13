@@ -51,6 +51,7 @@ export type Artifact = {
   input_tokens: number;
   output_tokens: number;
   cost_usd: string;
+  attempts: number;
   output: Json;
 };
 
@@ -65,11 +66,42 @@ export type Pipeline = {
     no_trade_reason?: string | null;
   };
   intent: Intent | null;
+  sizing: {
+    version: string;
+    equity: string;
+    risk_budget: string;
+    atr: string;
+    stop_distance: string;
+    cost_rate: string;
+    risk_rate: string;
+    notional: string;
+    leverage: number;
+    stop_loss: string;
+    take_profit: string;
+  } | null;
+  risk_reviews: Array<{
+    role: string;
+    verdict: string;
+    risk_score: number;
+    maximum_notional?: string | null;
+    summary: string;
+    conditions: string[];
+    evidence_ids: string[];
+  }>;
   portfolio_review: {
     action: string;
     approved_notional?: string | null;
     rationale: string;
+    conditions: string[];
   } | null;
+  budget: {
+    call_limit: number;
+    calls_used: number;
+    token_limit: number;
+    tokens_used: number;
+    cost_limit_usd: string;
+    cost_used_usd: string;
+  };
   artifacts: Artifact[];
 };
 
@@ -187,6 +219,32 @@ export type MarketCollection = {
   open_interest: string;
   best_bid: string | null;
   best_ask: string | null;
+};
+
+export type LiveFeedStatus = {
+  state: "DISABLED" | "CONNECTING" | "LIVE" | "RECONNECTING" | "STALE" | "STOPPED";
+  symbols: string[];
+  channels: string[];
+  started_at: string;
+  last_message_at: string | null;
+  last_message_by_symbol: Record<string, string | null>;
+  reconnect_count: number;
+  dropped_messages: number;
+  stale_after_seconds: string;
+  last_error: string | null;
+};
+
+export type LiveMarketQuote = {
+  source: string;
+  network: string;
+  symbol: string;
+  observed_at: string;
+  available_at: string;
+  mark_price: string;
+  oracle_price: string;
+  mid_price: string | null;
+  funding_rate: string;
+  open_interest: string;
 };
 
 export type ReadinessCheck = {

@@ -1,0 +1,33 @@
+import pytest
+from pydantic import ValidationError
+
+from perpatrader.config import Settings
+
+
+def test_mainnet_execution_is_hard_locked() -> None:
+    with pytest.raises(ValidationError, match="MAINNET execution is permanently locked"):
+        Settings(execution_network="mainnet")
+
+
+def test_testnet_requires_environment_secrets() -> None:
+    with pytest.raises(ValidationError, match="TESTNET execution requires"):
+        Settings(execution_network="testnet")
+
+
+def test_testnet_configuration_is_explicitly_labelled() -> None:
+    settings = Settings(
+        execution_network="testnet",
+        hyperliquid_testnet_private_key="0x" + "11" * 32,
+        hyperliquid_testnet_account_address="0x2222222222222222222222222222222222222222",
+    )
+    assert settings.execution_network == "TESTNET"
+    assert "1111111111111111" not in repr(settings)
+
+
+def test_blank_compose_testnet_values_do_not_break_paper() -> None:
+    settings = Settings(
+        execution_network="paper",
+        hyperliquid_testnet_private_key="",
+        hyperliquid_testnet_account_address="",
+    )
+    assert settings.execution_network == "PAPER"

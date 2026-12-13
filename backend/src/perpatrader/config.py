@@ -1,6 +1,7 @@
+from decimal import Decimal
 from functools import lru_cache
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,21 +9,56 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_env: str = "development"
+    log_level: str = "INFO"
     database_url: str = "postgresql+asyncpg://perpatrader:perpatrader@localhost:5432/perpatrader"
     execution_network: str = "paper"
     model_profile: str = "demo"
     openrouter_api_key: str | None = None
     openrouter_model: str = "openai/gpt-4o-mini"
+    openrouter_role_models: dict[str, str] = Field(default_factory=dict)
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     model_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    model_maximum_calls: int = Field(default=10, ge=1, le=30)
+    model_maximum_tokens: int = Field(default=100_000, ge=1)
+    model_maximum_cost_usd: Decimal = Field(default=Decimal("1.00"), ge=0)
     trader_api_token: str = Field(default="dev-trader-token", min_length=16)
     hyperliquid_api_url: str = "https://api.hyperliquid.xyz"
     hyperliquid_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    market_live_enabled: bool = True
+    market_live_stale_seconds: float = Field(default=15.0, gt=1, le=300)
+    market_live_queue_size: int = Field(default=2_000, ge=100, le=100_000)
+    hyperliquid_testnet_private_key: SecretStr | None = None
+    hyperliquid_testnet_account_address: str | None = Field(
+        default=None, pattern=r"^0x[0-9a-fA-F]{40}$"
+    )
+
+    @field_validator(
+        "hyperliquid_testnet_private_key",
+        "hyperliquid_testnet_account_address",
+        mode="before",
+    )
+    @classmethod
+    def empty_testnet_secret_is_unset(cls, value: object) -> object:
+        return None if value == "" else value
 
     @model_validator(mode="after")
     def reject_development_token_in_production(self) -> "Settings":
         if self.app_env.lower() == "production" and self.trader_api_token == "dev-trader-token":
             raise ValueError("production requires an explicit TRADER_API_TOKEN")
+        network = self.execution_network.upper()
+        if network == "MAINNET":
+            raise ValueError("MAINNET execution is permanently locked in this build")
+        if network not in {"PAPER", "TESTNET"}:
+            raise ValueError("EXECUTION_NETWORK must be PAPER or TESTNET")
+        if network == "TESTNET" and (
+            self.hyperliquid_testnet_private_key is None
+            or self.hyperliquid_testnet_account_address is None
+        ):
+            raise ValueError(
+                "TESTNET execution requires HYPERLIQUID_TESTNET_PRIVATE_KEY and "
+                "HYPERLIQUID_TESTNET_ACCOUNT_ADDRESS"
+            )
+        self.execution_network = network
         return self
 
 

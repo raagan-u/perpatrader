@@ -67,7 +67,13 @@ async def create_run(
             execution_network=settings.execution_network.upper(),
             analysis_network=body.analysis_network.upper(),
             trader_brief=body.trader_brief,
-            config_versions={"readiness": "decision-readiness-v1", "risk": "risk-limits-v1"},
+            config_versions={
+                "readiness": "decision-readiness-v1",
+                "pipeline": "agent-pipeline-v2",
+                "volatility": "atr-volatility-v1",
+                "sizing": "risk-sizing-v1",
+                "risk": "risk-limits-v1",
+            },
             actor_id=principal.actor_id,
         )
     )

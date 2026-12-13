@@ -1,11 +1,11 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from pydantic import AwareDatetime, Field
 
 from perpatrader.domain.common import DomainModel, ensure_utc
-from perpatrader.domain.market import FundingObservation, PerpContextObservation
+from perpatrader.domain.market import CandleObservation, FundingObservation, PerpContextObservation
 
 
 class CrowdingStatus(StrEnum):
@@ -26,6 +26,54 @@ class CrowdingLabel(StrEnum):
     ELEVATED = "ELEVATED"
     HIGH = "HIGH"
     EXTREME = "EXTREME"
+
+
+class VolatilityStatus(StrEnum):
+    AVAILABLE = "AVAILABLE"
+    INSUFFICIENT_HISTORY = "INSUFFICIENT_HISTORY"
+
+
+class VolatilityConfig(DomainModel):
+    version: str = "atr-volatility-v1"
+    period: int = Field(default=14, ge=2, le=100)
+    source_interval: str = "15m"
+    target_interval: str = "1h"
+
+
+class VolatilityFeature(DomainModel):
+    version: str
+    status: VolatilityStatus
+    period: int
+    interval: str
+    atr: Decimal | None = Field(default=None, gt=0)
+    completed_bars: int = Field(ge=0)
+    source_ids: tuple[str, ...] = ()
+
+
+class SizingConfig(DomainModel):
+    version: str = "risk-sizing-v1"
+    equity_risk_fraction: Decimal = Field(default=Decimal("0.005"), gt=0, le=Decimal("0.05"))
+    atr_stop_multiple: Decimal = Field(default=Decimal("1.5"), gt=0)
+    reward_multiple: Decimal = Field(default=Decimal("2"), gt=0)
+    round_trip_fee_rate: Decimal = Field(default=Decimal("0.00070"), ge=0)
+    slippage_rate: Decimal = Field(default=Decimal("0.00050"), ge=0)
+    funding_horizon_hours: int = Field(default=24, ge=1, le=168)
+    maximum_notional: Decimal = Field(default=Decimal("5000"), gt=0)
+    leverage: int = Field(default=2, ge=1, le=3)
+
+
+class SizingPlan(DomainModel):
+    version: str
+    equity: Decimal = Field(gt=0)
+    risk_budget: Decimal = Field(gt=0)
+    atr: Decimal = Field(gt=0)
+    stop_distance: Decimal = Field(gt=0)
+    cost_rate: Decimal = Field(ge=0)
+    risk_rate: Decimal = Field(gt=0)
+    notional: Decimal = Field(gt=0)
+    leverage: int = Field(ge=1)
+    stop_loss: Decimal = Field(gt=0)
+    take_profit: Decimal = Field(gt=0)
 
 
 class CrowdingConfig(DomainModel):
@@ -149,6 +197,127 @@ def calculate_crowding_score(
         funding_source_ids=funding_ids,
         current_context_source_id=current.source_id,
         baseline_context_source_id=oi_baseline.source_id,
+    )
+
+
+def calculate_atr_feature(
+    candles: tuple[CandleObservation, ...],
+    config: VolatilityConfig | None = None,
+) -> VolatilityFeature:
+    """Derive ATR(14) from completed 15-minute candles grouped into UTC hours."""
+
+    resolved = config or VolatilityConfig()
+    eligible = sorted(
+        (
+            candle
+            for candle in candles
+            if candle.is_final and candle.interval == resolved.source_interval
+        ),
+        key=lambda candle: candle.open_time,
+    )
+    hourly: list[tuple[Decimal, Decimal, Decimal, tuple[str, ...]]] = []
+    groups: dict[datetime, list[CandleObservation]] = {}
+    for candle in eligible:
+        hour = ensure_utc(candle.open_time).replace(minute=0, second=0, microsecond=0)
+        groups.setdefault(hour, []).append(candle)
+    for hour in sorted(groups):
+        group = sorted(groups[hour], key=lambda candle: candle.open_time)
+        if len(group) != 4:
+            continue
+        hourly.append(
+            (
+                max(candle.high for candle in group),
+                min(candle.low for candle in group),
+                group[-1].close,
+                tuple(candle.source_id for candle in group),
+            )
+        )
+
+    required = resolved.period + 1
+    if len(hourly) < required:
+        return VolatilityFeature(
+            version=resolved.version,
+            status=VolatilityStatus.INSUFFICIENT_HISTORY,
+            period=resolved.period,
+            interval=resolved.target_interval,
+            completed_bars=len(hourly),
+            source_ids=tuple(source_id for bar in hourly for source_id in bar[3]),
+        )
+
+    window = hourly[-required:]
+    true_ranges: list[Decimal] = []
+    for previous, current in zip(window, window[1:], strict=False):
+        high, low, _close, _source_ids = current
+        previous_close = previous[2]
+        true_ranges.append(max(high - low, abs(high - previous_close), abs(low - previous_close)))
+    atr = sum(true_ranges, start=Decimal(0)) / Decimal(resolved.period)
+    if atr <= 0:
+        return VolatilityFeature(
+            version=resolved.version,
+            status=VolatilityStatus.INSUFFICIENT_HISTORY,
+            period=resolved.period,
+            interval=resolved.target_interval,
+            completed_bars=len(hourly),
+            source_ids=tuple(source_id for bar in window for source_id in bar[3]),
+        )
+    return VolatilityFeature(
+        version=resolved.version,
+        status=VolatilityStatus.AVAILABLE,
+        period=resolved.period,
+        interval=resolved.target_interval,
+        atr=atr,
+        completed_bars=len(hourly),
+        source_ids=tuple(source_id for bar in window for source_id in bar[3]),
+    )
+
+
+def calculate_sizing_plan(
+    *,
+    direction: str,
+    entry_price: Decimal,
+    equity: Decimal,
+    atr: Decimal,
+    hourly_funding_rate: Decimal,
+    config: SizingConfig | None = None,
+) -> SizingPlan:
+    """Size loss at the stop, including conservative fees, slippage and funding."""
+
+    if direction not in {"LONG", "SHORT"}:
+        raise ValueError("sizing requires LONG or SHORT direction")
+    if entry_price <= 0 or equity <= 0 or atr <= 0:
+        raise ValueError("entry_price, equity and atr must be positive")
+    resolved = config or SizingConfig()
+    funding_rate = abs(hourly_funding_rate) * Decimal(resolved.funding_horizon_hours)
+    cost_rate = resolved.round_trip_fee_rate + resolved.slippage_rate + funding_rate
+    cost_floor = entry_price * cost_rate
+    stop_distance = max(atr * resolved.atr_stop_multiple, cost_floor)
+    risk_rate = (stop_distance / entry_price) + cost_rate
+    risk_budget = equity * resolved.equity_risk_fraction
+    uncapped_notional = risk_budget / risk_rate
+    notional = min(uncapped_notional, resolved.maximum_notional).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    target_distance = stop_distance * resolved.reward_multiple
+    if direction == "LONG":
+        stop_loss = entry_price - stop_distance
+        take_profit = entry_price + target_distance
+    else:
+        stop_loss = entry_price + stop_distance
+        take_profit = entry_price - target_distance
+    if stop_loss <= 0 or take_profit <= 0:
+        raise ValueError("calculated stop or target is not a valid price")
+    return SizingPlan(
+        version=resolved.version,
+        equity=equity,
+        risk_budget=risk_budget,
+        atr=atr,
+        stop_distance=stop_distance,
+        cost_rate=cost_rate,
+        risk_rate=risk_rate,
+        notional=notional,
+        leverage=resolved.leverage,
+        stop_loss=stop_loss,
+        take_profit=take_profit,
     )
 
 

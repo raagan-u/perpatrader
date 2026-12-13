@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -9,6 +10,9 @@ from pydantic import Field
 from perpatrader.domain.common import DomainModel
 from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
 from perpatrader.domain.risk import GateDecision, Network, RiskContext, RiskGate, RiskLimits
+from perpatrader.observability import log_event
+
+logger = logging.getLogger(__name__)
 
 
 class ApprovalAction(StrEnum):
@@ -182,8 +186,11 @@ class ExecutionStore(Protocol):
 
 
 class ApprovalExecutionService:
-    def __init__(self, store: ExecutionStore) -> None:
+    def __init__(self, store: ExecutionStore, *, network: Network = Network.PAPER) -> None:
         self.store = store
+        if network is Network.MAINNET:
+            raise ValueError("MAINNET execution is permanently locked")
+        self.network = network
         self.gate = RiskGate()
 
     async def decide(
@@ -193,7 +200,16 @@ class ApprovalExecutionService:
         if candidate is None:
             return None
         if command.action is ApprovalAction.REJECT:
-            return await self.store.reject(run_id, candidate, command, actor_id)
+            result = await self.store.reject(run_id, candidate, command, actor_id)
+            log_event(
+                logger,
+                "approval_rejected",
+                run_id=str(run_id),
+                actor_id=actor_id,
+                network=self.network.value,
+                status=result.status,
+            )
+            return result
         intent = candidate.intent
         if command.notional is not None and command.notional != intent.notional:
             if command.notional > intent.notional:
@@ -206,12 +222,12 @@ class ApprovalExecutionService:
                 }
             )
         now = datetime.now(UTC)
-        limits = self._paper_limits()
+        limits = self._limits()
         gate = self.gate.evaluate(
             intent=intent,
             context=RiskContext(
                 as_of=now,
-                network=Network.PAPER,
+                network=self.network,
                 mark_price=candidate.mark_price,
                 market_available_at=candidate.market_available_at,
                 account_available_at=candidate.account_available_at,
@@ -223,7 +239,18 @@ class ApprovalExecutionService:
             ),
             limits=limits,
         )
-        return await self.store.execute(run_id, candidate, intent, command, gate, actor_id)
+        result = await self.store.execute(run_id, candidate, intent, command, gate, actor_id)
+        log_event(
+            logger,
+            "gate_decision_completed",
+            run_id=str(run_id),
+            order_id=str(result.order_id) if result.order_id is not None else None,
+            actor_id=actor_id,
+            network=self.network.value,
+            gate_passed=gate.passed,
+            status=result.status,
+        )
+        return result
 
     async def reduce_position(
         self,
@@ -261,7 +288,7 @@ class ApprovalExecutionService:
             intent=intent,
             context=RiskContext(
                 as_of=now,
-                network=Network.PAPER,
+                network=self.network,
                 mark_price=mark,
                 market_available_at=candidate.market_available_at,
                 account_available_at=candidate.account_available_at,
@@ -271,14 +298,14 @@ class ApprovalExecutionService:
                 kill_switch_active=candidate.kill_switch_active,
                 approval_valid=True,
             ),
-            limits=self._paper_limits(),
+            limits=self._limits(),
         )
         return await self.store.execute_reduction(candidate, intent, command, gate, actor_id)
 
-    @staticmethod
-    def _paper_limits() -> RiskLimits:
+    def _limits(self) -> RiskLimits:
         return RiskLimits(
-            network=Network.PAPER,
+            version=f"risk-limits-v1-{self.network.value.lower()}",
+            network=self.network,
             allowed_symbols=frozenset({"BTC", "ETH", "SOL"}),
             max_order_notional=Decimal("5000"),
             max_position_notional=Decimal("10000"),
@@ -286,6 +313,6 @@ class ApprovalExecutionService:
             max_leverage=3,
             max_daily_loss=Decimal("2000"),
             max_price_deviation_bps=Decimal("50"),
-            market_max_age_seconds=300,
+            market_max_age_seconds=30,
             account_max_age_seconds=300,
         )

@@ -1,6 +1,6 @@
 # Perp Trading Desk
 
-An auditable multi-agent perpetuals trading desk for Hyperliquid. The first implementation target is a keyless paper-trading vertical slice; testnet and locked-mainnet adapters follow the same contracts.
+An auditable multi-agent perpetuals trading desk for Hyperliquid. Paper execution remains the keyless default; optional Hyperliquid testnet execution uses the official SDK. MAINNET execution is permanently locked.
 
 ## Bootstrap
 
@@ -18,7 +18,26 @@ make dev
 - API health: <http://localhost:8000/health>
 - API docs: <http://localhost:8000/docs>
 
-The default profile uses the paper network and needs no exchange or paid-model key. See `ARCHITECTURE.md` for the implementation contract and `DECISIONS.md` for the bounded trade-offs.
+The default profile uses the paper network and needs no exchange or paid-model key. Docker Compose forwards model, budget and optional testnet settings from `.env` only to the API service; wallet secrets are never sent to the browser. See `ARCHITECTURE.md` for the implementation contract and `DECISIONS.md` for the bounded trade-offs.
+
+### Hyperliquid testnet execution
+
+Testnet must be enabled explicitly and all wallet material must come from environment secrets:
+
+```bash
+export EXECUTION_NETWORK=TESTNET
+export HYPERLIQUID_TESTNET_PRIVATE_KEY=0x...       # trade-only API/agent wallet
+export HYPERLIQUID_TESTNET_ACCOUNT_ADDRESS=0x...  # funded testnet master account
+```
+
+Prepare the account before starting the API:
+
+1. Create or connect a wallet on Hyperliquid testnet and obtain test USDC.
+2. Create a dedicated API/agent wallet authorized only to trade for that account.
+3. Put the agent wallet private key in `HYPERLIQUID_TESTNET_PRIVATE_KEY`; put the master account address—not the agent address—in `HYPERLIQUID_TESTNET_ACCOUNT_ADDRESS`.
+4. Keep both values in the process secret store. Never commit them, place them in frontend configuration, or expose them to model prompts.
+
+The backend is pinned to the SDK's testnet URL and refuses startup if `EXECUTION_NETWORK=MAINNET`, if the network is unknown, if either testnet secret is absent, or if the private key belongs to the master account. API responses and the UI label live venue activity as **TESTNET · TEST FUNDS**. Testnet proposals use live account value for their loss budget and cannot exceed either the desk's $5,000 cap or live withdrawable margin multiplied by configured leverage.
 
 Sign in to the local web desk with the value of `TRADER_API_TOKEN` (the Compose default is
 `local-dev-trader-token`). From there a reviewer can run the complete evidence → agents → approval
@@ -33,9 +52,14 @@ web/       Next.js application
 
 Run backend tests with `uv run --project backend pytest -c backend/pyproject.toml` and frontend type checks with `pnpm --dir web typecheck`.
 
-Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The default URL targets the Compose PostgreSQL service from the host; containers receive the internal `db` hostname through `compose.yaml`.
+Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The example URL targets the published PostgreSQL port from the host; containers receive the internal `db` hostname through `compose.yaml`.
 
 Run endpoints require `Authorization: Bearer $TRADER_API_TOKEN`; health remains public. The initial bearer represents the single authenticated trader and is translated into capabilities server-side. It is a development bootstrap, not the future viewer/trader/admin identity provider.
+
+Application logs are newline-delimited JSON. HTTP entries carry a request ID, pipeline entries carry
+the run ID, and order lifecycle entries carry run, order, client-order and venue-order IDs when
+available. Send `X-Request-ID` to preserve an upstream correlation ID or let the API create one.
+Set `LOG_LEVEL` to control application verbosity.
 
 ```bash
 curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
@@ -43,12 +67,31 @@ curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
   -d '{"symbol":"BTC"}' http://localhost:8000/api/v1/runs
 ```
 
-The authenticated market collector uses Hyperliquid's official Python SDK. A collection stores 30 days of 15-minute candles and funding plus the current perp context and top-20 L2 book. Completed candles and forming-candle revisions are intentionally stored separately.
+The market-data boundary uses Hyperliquid's official Python SDK in two complementary modes. The
+authenticated REST collector backfills 30 days of 15-minute candles and funding plus the current
+perp context and top-20 L2 book. A single WebSocket connection continuously subscribes to
+`activeAssetCtx`, `l2Book` and 15-minute `candle` updates for BTC, ETH and SOL. It persists every
+accepted update with its actual availability time, uses a bounded queue, marks stale feeds, and
+reconnects with exponential backoff before resubscribing. Completed candles and forming-candle
+revisions remain separate.
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
   http://localhost:8000/api/v1/market/BTC/collect
+
+# Inspect WebSocket health independently from ordinary API health.
+curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  http://localhost:8000/api/v1/market/live/status
+
+# Read the newest persisted mark used by the authenticated desk UI.
+curl -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  http://localhost:8000/api/v1/market/BTC/quote
 ```
+
+The web header reports API and market-WebSocket health separately. `STALE`, `RECONNECTING` or
+`STOPPED` never masquerades as live data: REST history remains usable, while run readiness can
+fail closed to `NO_DECISION`. Set `MARKET_LIVE_ENABLED=false` for deterministic offline operation;
+`MARKET_LIVE_STALE_SECONDS` and `MARKET_LIVE_QUEUE_SIZE` bound stale detection and memory use.
 
 For the current vertical slice, collect first so the run's later `as_of` can legitimately reference the observations. Then create and prepare the run:
 
@@ -69,10 +112,25 @@ Preparation only selects records with `available_at <= as_of`. It persists the e
 Without `OPENROUTER_API_KEY`, analysis uses a visibly labelled deterministic demo provider so the
 workflow remains reviewable offline. Set the key and `OPENROUTER_MODEL` to use strict JSON-schema
 outputs through OpenRouter; every response is still validated and persisted before it can advance.
+`OPENROUTER_ROLE_MODELS` optionally maps exact agent role names to different models. Invalid schema
+output receives one bounded JSON-only repair attempt; both attempts count toward the configured
+call, token and USD budget.
+
+The research path runs three analysts concurrently, opposing Bull/Bear cases, a Judge, a
+code-generated typed intent, two opposing risk reviews and a Portfolio Manager. The Trader's size is
+not chosen by a model: completed 15-minute candles produce ATR(14) on complete UTC hourly bars, then
+code applies a 0.5% equity loss budget, a 1.5× ATR/cost-floor stop, a 2R target and a $5,000 proposal
+cap. A reviewer or Portfolio Manager may only reduce that proposal. `NO_TRADE` exits successfully
+before sizing; failures before the Judge become `NO_DECISION`, while failures afterward preserve the
+Judge's market outcome and mark only the proposal as failed.
 
 The approval endpoint accepts `APPROVE` or `REJECT`; an optional lower `notional` creates a new
 immutable intent revision. Approval is not execution authority by itself: every approved revision
-must pass the code-only risk gate before the paper venue creates a fill.
+must pass the code-only risk gate before reaching a venue. At the instant of approval the backend
+loads the newest persisted Hyperliquid mark, requires it to be no more than 30 seconds old, and
+rechecks the reviewed limit against the 50-bps price band. It never silently reprices the immutable
+intent; excessive drift rejects the proposal and is stored with the execution-time mark in the audit
+event.
 
 Paper orders persist the complete lifecycle from intent through acknowledgement and terminal state.
 An entry is deliberately split into partial and final fills, and a reduce-only protective stop rests
