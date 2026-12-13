@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 
 from pydantic import Field, model_validator
@@ -15,6 +16,9 @@ class Settings(BaseSettings):
     openrouter_model: str = "openai/gpt-4o-mini"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     model_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    model_maximum_calls: int = Field(default=10, ge=1, le=30)
+    model_maximum_tokens: int = Field(default=100_000, ge=1)
+    model_maximum_cost_usd: Decimal = Field(default=Decimal("1.00"), ge=0)
     trader_api_token: str = Field(default="dev-trader-token", min_length=16)
     hyperliquid_api_url: str = "https://api.hyperliquid.xyz"
     hyperliquid_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
