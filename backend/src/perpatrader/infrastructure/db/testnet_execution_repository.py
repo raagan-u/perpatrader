@@ -431,6 +431,9 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
                 message="TESTNET reduction is ambiguous; reconciliation required.",
             )
         fill_id = await self._apply_ack(order, intent, ack)
+        remaining = max(candidate.quantity - ack.filled_quantity, Decimal("0"))
+        if ack.status == "FILLED" and remaining == 0:
+            await self._cancel_protection(candidate.entry_order_id)
         await self.session.commit()
         closed = ack.filled_quantity
         return ReductionResult(
@@ -438,7 +441,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             order_id=order.id,
             fill_id=fill_id,
             closed_quantity=closed,
-            remaining_quantity=max(candidate.quantity - closed, Decimal("0")),
+            remaining_quantity=remaining,
             realized_pnl=Decimal("0"),
             fee=Decimal("0"),
             gate=gate,
@@ -682,6 +685,30 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
                 client_id=client_id,
             )
             await self._apply_ack(child, intent, ack)
+
+    async def _cancel_protection(self, entry_order_id: UUID) -> None:
+        children = (
+            await self.session.scalars(
+                select(OrderRecord).where(
+                    OrderRecord.parent_order_id == entry_order_id,
+                    OrderRecord.purpose.in_(("STOP", "TAKE_PROFIT")),
+                    OrderRecord.state.in_(
+                        (OrderState.ACKNOWLEDGED.value, OrderState.PARTIALLY_FILLED.value)
+                    ),
+                )
+            )
+        ).all()
+        for child in children:
+            self._transition(
+                child, OrderState.CANCEL_REQUESTED, reason="testnet_position_flat_cancel"
+            )
+            await self.session.commit()
+            await asyncio.to_thread(
+                self.gateway.cancel,
+                symbol=str(child.submitted_payload["symbol"]),
+                client_id=child.client_order_id,
+            )
+            self._transition(child, OrderState.CANCELLED, reason="testnet_position_flat_cancelled")
 
     async def _persist_venue_fills(self, order: OrderRecord, fills: list[dict[str, Any]]) -> None:
         total = Decimal("0")
