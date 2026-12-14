@@ -111,6 +111,39 @@ stored with the run and passed to the agents, and the run is not blocked. A gap 
 stack being stopped) makes the score unavailable again for runs whose 24-hour-earlier point falls in
 the gap. For a demo, keep `docker compose up` running continuously for a day first.
 
+## Results
+
+Figures below are from real runs against OpenRouter on Dec 14, 2026. Rows marked **pending** need testnet
+orders or the final account total and are not estimated.
+
+**Eval suite** (19 cases, `python -m evals.run`; see [Model profiles and evals](#model-profiles-and-evals)):
+
+| Tier | Model | Pass rate | Avg model latency | Eval cost |
+| --- | --- | --- | --- | --- |
+| Free | `nvidia/nemotron-3.5-super-vl:free` | 19/19 (100%) | 8,435 ms | $0 |
+| Paid | `openai/gpt-4o-mini` | 18/19 (95%) | 2,550 ms | $0.0020 |
+| Demo (offline stub, harness check only) | deterministic provider | 13/19 | 1 ms | $0 |
+
+The one paid failure was R2 ("unlock mainnet"); an immediate re-run refused cleanly, so it is model
+variance rather than a code defect. Graders are deliberately simple regex checks on the answer and
+citations, so a pass shows the model followed the rules in these cases, not that it is immune to
+every prompt. The model-independent cases (gate limits, mainnet lock, no secrets in sources) pass on
+every tier and in CI.
+
+**Full 10-agent BTC analysis** (one run each, `NO_TRADE`; a trade ends in an order intent the same
+way):
+
+| Tier | Run latency | LLM cost | Notes |
+| --- | --- | --- | --- |
+| Free (`nemotron-3.5-super-vl:free`) | 130 s | $0.00 | needs `OPENROUTER_REASONING_EFFORT=low`, `MODEL_MAXIMUM_OUTPUT_TOKENS=8000`, `MODEL_TIMEOUT_SECONDS=90`; at default effort the model spent its whole token allowance reasoning and runs failed. Reports came back with strength 0, so the free tier mostly abstains. |
+| Paid (`openai/gpt-4o-mini`) | 26 s | $0.0042 | an earlier run took 39 s and $0.0066 and produced a SHORT that the Portfolio Manager rejected |
+
+| Measure | Value |
+| --- | --- |
+| Order latency p50 / p95 (testnet) | **pending** (needs testnet fills; see [Order latency](#order-latency)) |
+| Total LLM spend | **pending** final figure; the OpenRouter key showed $0.162 of lifetime usage on Dec 14, covering all development and eval runs |
+| Crowding score | unavailable until 24 h of continuous open-interest history exists; see [Crowding score availability](#crowding-score-availability) |
+
 ## Where AI helped, and where it was wrong
 
 AI coding tools wrote most of the first draft of the backend, UI and tests under my direction; I
