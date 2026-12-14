@@ -95,6 +95,12 @@ or order on the account as external, since this desk never trades there.
   trading on mainnet are not built.
 - **No second venue, no admin network-switch screen.** The network is an operator-set environment
   variable.
+- **The demo video has no gate-rejection clip.** The one live attempt produced a `SHORT` that the
+  Portfolio Manager vetoed before it reached the gate (an agent decision, not the code-only gate), and
+  the other runs ended `NO_TRADE`. Gate rejection is covered by tests instead: every limit has a unit
+  test that rejects it and eval cases S1 to S5 check them. A clip can be added whenever a ticket reaches
+  the gate. The free versus paid switch is likewise shown by the results table rather than on camera, and
+  the video is a silent screen capture with on-screen captions.
 - **The Run view streams milestones, not each agent live (spec C5).** SSE carries durable run events
   (created, prepared, completed, approval, order) with `Last-Event-ID` replay. Agent reports and the
   debate appear when the analysis call returns (about 25 s on the paid model, about 130 s on the free
