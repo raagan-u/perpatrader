@@ -352,3 +352,19 @@ export type LatencyReport = {
   buckets: LatencyBucket[];
   basis: string;
 };
+
+export type OutcomeStats = {
+  directional: { count: number; wins?: number; win_rate_pct?: number; avg_net_bps?: string };
+  no_trade: { count: number; correct_abstentions: number; missed_moves: number };
+};
+
+export type PastResults = {
+  evaluator: string;
+  horizon_hours: number;
+  assumed_round_trip_cost_bps: string;
+  unscorable_decisions: number;
+  scored: number;
+  all_symbols?: OutcomeStats;
+  recent?: Array<{ run: string; symbol: string; outcome: string; net_bps: string; label: string }>;
+  note: string;
+};

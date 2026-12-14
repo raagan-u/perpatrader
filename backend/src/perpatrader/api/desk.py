@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -15,6 +16,7 @@ from perpatrader.application.execution import (
 )
 from perpatrader.domain.latency import LatencyReport
 from perpatrader.infrastructure.db.latency_repository import SqlAlchemyLatencyReader
+from perpatrader.infrastructure.db.outcome_repository import SqlAlchemyOutcomeStore
 
 router = APIRouter(prefix="/api/v1/desk", tags=["desk"])
 ReadPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_READ))]
@@ -90,3 +92,13 @@ async def order_latency(
     """Report p50/p95 and a histogram of order latency for the active network only."""
     network = request.app.state.settings.execution_network
     return await SqlAlchemyLatencyReader(session).report(network)
+
+
+@router.get("/outcomes")
+async def decision_outcomes(
+    _principal: ReadPrincipal,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    symbol: str = "BTC",
+) -> dict[str, object]:
+    """Scored decision history exactly as the Portfolio Manager receives it."""
+    return await SqlAlchemyOutcomeStore(session).past_results(symbol.upper(), datetime.now(UTC))

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { EmptyState } from "../components/ui";
 import { money, shortId, shortTime, title } from "../lib/format";
-import type { LatencyReport, Run, RunEvent } from "../lib/types";
+import type { LatencyReport, PastResults, Run, RunEvent } from "../lib/types";
 
 const outcomes = ["ANY", "LONG", "SHORT", "NO_TRADE", "NO_DECISION"] as const;
 const dateRanges = [
@@ -16,6 +16,7 @@ const field = "min-h-9 rounded-[10px] border border-line-strong bg-panel-soft px
 
 export function HistoryScreen({
   latency,
+  pastResults,
   runs,
   selectedRun,
   events,
@@ -24,6 +25,7 @@ export function HistoryScreen({
   onOpenRun,
 }: {
   latency: LatencyReport | null;
+  pastResults: PastResults | null;
   runs: Run[];
   selectedRun: Run | null;
   events: RunEvent[];
@@ -79,6 +81,8 @@ export function HistoryScreen({
 
       <LatencyPanel latency={latency} />
 
+      <OutcomesPanel pastResults={pastResults} />
+
       <section aria-label="Runs" className="animate-fade-up overflow-x-auto rounded-2xl bg-panel px-4 py-3">
         {runs.length === 0 ? (
           <EmptyState title="No runs yet" body="Start an analysis from the Run screen. Every run, including abstentions and failures, is recorded here." />
@@ -123,6 +127,45 @@ export function HistoryScreen({
         </div>
       )}
     </main>
+  );
+}
+
+function OutcomesPanel({ pastResults }: { pastResults: PastResults | null }) {
+  const directional = pastResults?.all_symbols?.directional;
+  const abstained = pastResults?.all_symbols?.no_trade;
+  return (
+    <section aria-label="Decision track record" className="animate-fade-up rounded-2xl bg-panel px-4 py-3">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="m-0 text-sm font-bold">Decision track record</h2>
+        <span className="text-xs text-muted">Scored {pastResults?.horizon_hours ?? 24}h after each decision · net of assumed fees and funding · given to the Portfolio Manager</span>
+      </div>
+      {!pastResults || pastResults.scored === 0 ? (
+        <EmptyState title="Nothing scored yet" body="A decision is scored once 24 hours of market data exist after it. Until then the Portfolio Manager is told there is no track record." />
+      ) : (
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(220px,0.8fr)_minmax(0,1.6fr)]">
+          <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2 text-[13px]">
+            <div><dt className="text-xs text-muted">Decisions scored</dt><dd className="m-0 text-xl font-bold tabular-nums">{pastResults.scored}</dd></div>
+            <div><dt className="text-xs text-muted">Directional win rate</dt><dd className="m-0 text-xl font-bold tabular-nums">{directional && directional.count > 0 ? `${directional.win_rate_pct}% of ${directional.count}` : "n/a"}</dd></div>
+            <div><dt className="text-xs text-muted">Avg net result</dt><dd className="m-0 font-bold tabular-nums">{directional && directional.count > 0 ? `${directional.avg_net_bps} bps` : "n/a"}</dd></div>
+            <div><dt className="text-xs text-muted">No-trade calls</dt><dd className="m-0 font-bold tabular-nums">{abstained ? `${abstained.correct_abstentions} right · ${abstained.missed_moves} missed` : "n/a"}</dd></div>
+          </dl>
+          <table className="w-full border-separate border-spacing-0 text-xs">
+            <thead><tr>{["Run", "Symbol", "Call", "Net (bps)", "Result"].map((heading) => <th className="border-b border-line py-1 pr-2 text-left font-medium text-muted" key={heading} scope="col">{heading}</th>)}</tr></thead>
+            <tbody>
+              {(pastResults.recent ?? []).map((row) => (
+                <tr key={row.run}>
+                  <td className="py-1 pr-2 tabular-nums text-muted">#{row.run}</td>
+                  <td className="py-1 pr-2">{row.symbol}</td>
+                  <td className="py-1 pr-2">{row.outcome}</td>
+                  <td className="py-1 pr-2 tabular-nums">{row.net_bps}</td>
+                  <td className="py-1 pr-2 font-bold">{title(row.label)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
