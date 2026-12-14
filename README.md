@@ -96,6 +96,28 @@ or order on the account as external, since this desk never trades there.
 - **No second venue, no admin network-switch screen.** The network is an operator-set environment
   variable.
 - **Free/paid eval numbers** need an OpenRouter key and have not been recorded in this repository yet.
+- **Streaming is milestone-level.** SSE carries durable run events (created, prepared, completed,
+  approval, order); agent reports appear when the analysis call returns, not token by token.
+- **Gap detection is limited.** Feed staleness is detected and shown; historical candle gaps are covered
+  only by a 24-hour coverage readiness check, with no repair jobs. Backfill is idempotent, so a rerun
+  fills holes.
+- **No worker process, replay harness or path-aware trade scoring.** Everything runs in the API
+  process; see the built-versus-planned table at the top of `ARCHITECTURE.md`.
+
+## Approval mode and decision track record
+
+`APPROVAL_MODE=approval` (default) means a person approves every order in the UI. `APPROVAL_MODE=auto`
+sends each proposal straight to the same code-only risk gate with no click; the audit actor is
+`auto:<user>`, the kill switch and every limit still apply, and the mode is refused on MAINNET. Only the
+operator's environment sets it: no agent or chat message can.
+
+Every `LONG`, `SHORT` and `NO_TRADE` decision is scored 24 hours later from stored marks, net of an
+assumed 11 bps round trip (taker fees plus slippage) and funding over the horizon (`signal_outcome_v1`).
+A directional call is a win if its net result is positive; a `NO_TRADE` was right if the move did not
+cover costs. Scores are stored in `decision_outcomes`, shown under History, and summarised into the
+Portfolio Manager's input as `past_results` (with a note that small samples are noise). Decisions with no
+usable entry or exit mark are recorded as `UNSCORABLE` rather than guessed, so a gap in collection shows up
+honestly.
 
 ## Order latency
 
