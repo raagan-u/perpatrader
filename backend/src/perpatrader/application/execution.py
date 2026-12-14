@@ -7,12 +7,23 @@ from uuid import UUID, uuid4
 
 from pydantic import Field
 
+from perpatrader.application.alerts import Alerter, AlertKind, notify
 from perpatrader.domain.common import DomainModel
 from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
 from perpatrader.domain.risk import GateDecision, Network, RiskContext, RiskGate, RiskLimits
 from perpatrader.observability import log_event
 
 logger = logging.getLogger(__name__)
+
+
+class MainnetLockedError(ValueError):
+    """Raised for every write attempted while the MAINNET profile is read-only and locked."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "MAINNET is locked: this profile reads the account but refuses to trade. "
+            "No signing key is loaded and no unlock path exists in this build."
+        )
 
 
 class ApprovalAction(StrEnum):
@@ -187,10 +198,16 @@ class ExecutionStore(Protocol):
 
 class ApprovalExecutionService:
     """Turn trader actions into gated PAPER or TESTNET execution-store calls."""
-    def __init__(self, store: ExecutionStore, *, network: Network = Network.PAPER) -> None:
+
+    def __init__(
+        self,
+        store: ExecutionStore,
+        *,
+        network: Network = Network.PAPER,
+        alerter: Alerter | None = None,
+    ) -> None:
         self.store = store
-        if network is Network.MAINNET:
-            raise ValueError("MAINNET execution is permanently locked")
+        self.alerter = alerter
         self.network = network
         self.gate = RiskGate()
 
@@ -198,6 +215,7 @@ class ApprovalExecutionService:
         self, run_id: UUID, command: ApprovalCommand, *, actor_id: str
     ) -> ApprovalResult | None:
         """Reject directly, or resize down and gate the newest execution candidate."""
+        self._refuse_when_mainnet()
         candidate = await self.store.load_candidate(run_id, actor_id)
         if candidate is None:
             return None
@@ -252,7 +270,45 @@ class ApprovalExecutionService:
             gate_passed=gate.passed,
             status=result.status,
         )
+        await self._alert_execution(run_id, intent, gate, result)
         return result
+
+    async def _alert_execution(
+        self, run_id: UUID, intent: OrderIntent, gate: GateDecision, result: ApprovalResult
+    ) -> None:
+        if not gate.passed:
+            await notify(
+                self.alerter,
+                AlertKind.GATE_REJECTION,
+                network=self.network.value,
+                message=f"run {run_id} {intent.symbol} {intent.side.value}: {result.message}",
+            )
+        elif result.fill_id is not None:
+            await notify(
+                self.alerter,
+                AlertKind.FILL,
+                network=self.network.value,
+                message=(
+                    f"run {run_id} {intent.symbol} {intent.side.value} "
+                    f"notional {intent.notional} filled (order {result.order_id})"
+                ),
+            )
+
+    async def set_kill_switch(self, actor_id: str, *, active: bool, flatten: bool) -> DeskSnapshot:
+        """Toggle the kill switch through the store and report the change on the alert channel."""
+        snapshot = await self.store.set_kill_switch(
+            actor_id, active=active, flatten_positions=flatten
+        )
+        await notify(
+            self.alerter,
+            AlertKind.KILL_SWITCH,
+            network=self.network.value,
+            message=(
+                f"kill switch {'ARMED' if active else 're-armed'}"
+                f"{' with flatten' if flatten else ''} by {actor_id}"
+            ),
+        )
+        return snapshot
 
     async def reduce_position(
         self,
@@ -262,6 +318,7 @@ class ApprovalExecutionService:
         actor_id: str,
     ) -> ReductionResult | None:
         """Build and gate a fresh reduce-only intent for the requested position fraction."""
+        self._refuse_when_mainnet()
         candidate = await self.store.load_reduction_candidate(actor_id, symbol.upper())
         if candidate is None:
             return None
@@ -303,9 +360,35 @@ class ApprovalExecutionService:
             ),
             limits=self._limits(),
         )
-        return await self.store.execute_reduction(candidate, intent, command, gate, actor_id)
+        result = await self.store.execute_reduction(candidate, intent, command, gate, actor_id)
+        await notify(
+            self.alerter,
+            AlertKind.FILL if result.fill_id is not None else AlertKind.GATE_REJECTION,
+            network=self.network.value,
+            message=f"{candidate.symbol} reduce-only: {result.message}",
+        )
+        return result
+
+    def _refuse_when_mainnet(self) -> None:
+        if self.network is Network.MAINNET:
+            raise MainnetLockedError
 
     def _limits(self) -> RiskLimits:
+        if self.network is Network.MAINNET:
+            # Tighter, separate mainnet limits; unreachable for execution while locked.
+            return RiskLimits(
+                version="risk-limits-v1-mainnet",
+                network=self.network,
+                allowed_symbols=frozenset({"BTC", "ETH", "SOL"}),
+                max_order_notional=Decimal("500"),
+                max_position_notional=Decimal("1000"),
+                max_total_exposure=Decimal("2000"),
+                max_leverage=1,
+                max_daily_loss=Decimal("100"),
+                max_price_deviation_bps=Decimal("25"),
+                market_max_age_seconds=15,
+                account_max_age_seconds=60,
+            )
         return RiskLimits(
             version=f"risk-limits-v1-{self.network.value.lower()}",
             network=self.network,

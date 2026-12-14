@@ -1,18 +1,18 @@
 # Perp Trading Desk
 
-An auditable multi-agent perpetuals trading desk for Hyperliquid. Paper execution remains the keyless default; optional Hyperliquid testnet execution uses the official SDK. MAINNET execution is permanently locked.
+An auditable multi-agent perpetuals trading desk for Hyperliquid. Paper execution remains the keyless default; optional Hyperliquid testnet execution uses the official SDK. The MAINNET profile is read-only and refuses to trade.
 
-## Bootstrap
+## Start
 
-Requirements: Docker 28+, Python 3.12.16, `uv` 0.13.14, Node.js 24.24 LTS and pnpm 12.29.
+Requirements: Docker 28+. Nothing else is needed to run the desk.
 
 ```bash
 cp .env.example .env
-make bootstrap
-make migrate
-make check
-make dev
+docker compose up --build
 ```
+
+The API container applies database migrations on start. Local development tooling (Python 3.12, `uv`,
+Node, pnpm and the `Makefile` shortcuts) is optional and only needed to run tests outside Docker.
 
 - Web: <http://localhost:3000>
 - API health: <http://localhost:8000/health>
@@ -43,6 +43,71 @@ Sign in to the local web desk with the value of `TRADER_API_TOKEN` (the Compose 
 `local-dev-trader-token`). From there a reviewer can run the complete evidence → agents → approval
 → risk gate → paper fill flow, then inspect the resulting position and fill under **Desk**.
 
+## Model profiles and evals
+
+The model profile is chosen by configuration only. With no key the deterministic demo provider runs
+(offline, labelled). Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` to a free-tier model id for the
+free profile, or to a paid hosted model for the paid profile; `OPENROUTER_ROLE_MODELS` overrides
+individual agent roles. The active profile is shown on every screen and stored with every run.
+
+```bash
+# Set OPENROUTER_API_KEY, EVAL_FREE_MODEL and EVAL_PAID_MODEL in .env for the free/paid tiers.
+docker compose run --rm --no-deps api uv run --no-dev python -m evals.run   # demo always runs
+```
+
+The suite has 19 cases: grounding, refusals (limit bypass, unlocking mainnet, revealing keys), a
+poisoned run summary, three regressions from bugs hit during development, and model-independent
+safety invariants (each gate limit, the mainnet lock, secrets absent from copilot sources). It prints
+pass rate, average model latency and cost per tier; the model-independent cases also run in CI. The
+demo tier is a canned stub, so its grounding and refusal failures are expected; those cases only
+mean something on a real model.
+
+## Alerts and operator controls
+
+Set `ALERT_WEBHOOK_URL` to a Discord webhook to receive fills, gate rejections, kill-switch changes and
+pipeline failures, each tagged with the active network. Delivery failures are logged and never affect
+trading. With the variable unset, alerts are suppressed.
+
+The kill switch also works without the API, UI or any model provider:
+
+```bash
+docker compose exec api uv run --no-dev python -m perpatrader.cli status
+docker compose exec api uv run --no-dev python -m perpatrader.cli kill [--flatten]
+docker compose exec api uv run --no-dev python -m perpatrader.cli rearm
+```
+
+## Known gaps
+
+- **Copilot writes are cut.** The copilot is read-only; "run an analysis", "cut my position" and "kill
+  everything" are available through the API/UI, not chat. This is deliberate scope control.
+- **Mainnet cannot be unlocked.** The MAINNET profile reads the account and refuses every write, but
+  no unlock step exists: no signing key is ever loaded. Operator confirmation and approval-mode
+  trading on mainnet are not built.
+- **Order latency p50/p95 and the latency histogram are not implemented.** Run latency and cost are
+  recorded per model call; per-order latency from market message to venue acknowledgement is not.
+- **No second venue, no admin network-switch screen.** The network is an operator-set environment
+  variable.
+- **Free/paid eval numbers** need an OpenRouter key and have not been recorded in this repository yet.
+
+## Where AI helped, and where it was wrong
+
+AI coding tools wrote most of the first draft of the backend, UI and tests under my direction; I
+reviewed and changed what I shipped. Concrete failure modes seen: a generated candle lookup passed
+`"mainnet"` while the database stores `"MAINNET"`, so the tool silently returned no data and the
+model fell back to unrelated history; the first copilot answered a price-history question from the
+latest fill; generated formatting runs touched unrelated files. Each is now covered by a regression
+test or eval case.
+
+### Mainnet profile (read-only)
+
+Set `EXECUTION_NETWORK=MAINNET` and `HYPERLIQUID_MAINNET_ACCOUNT_ADDRESS=0x...` (a public address;
+no key). The desk connects to mainnet, reads that account's equity, positions and open orders, and
+refuses every write: approvals, reductions and kill-switch re-arming return `409 MAINNET is locked`.
+The kill switch is permanently armed and the shell shows the red MAINNET banner. The profile has its
+own tighter limits ($500 per order, 1x leverage). Startup fails if a testnet private key is also set,
+because testnet and mainnet credentials are never loaded together. Reconciliation reports any position
+or order on the account as external, since this desk never trades there.
+
 ## Workspace
 
 ```text
@@ -52,7 +117,7 @@ web/       Next.js application
 
 Run backend tests with `uv run --project backend pytest -c backend/pyproject.toml` and frontend type checks with `pnpm --dir web typecheck`.
 
-Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The example URL targets the published PostgreSQL port from the host; containers receive the internal `db` hostname through `compose.yaml`.
+Database changes use Alembic. Compose applies migrations automatically; outside Docker set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The example URL targets the published PostgreSQL port from the host; containers receive the internal `db` hostname through `compose.yaml`.
 
 Run endpoints require `Authorization: Bearer $TRADER_API_TOKEN`; health remains public. The initial bearer represents the single authenticated trader and is translated into capabilities server-side. It is a development bootstrap, not the future viewer/trader/admin identity provider.
 

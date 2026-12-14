@@ -8,8 +8,10 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
+from perpatrader.application.alerts import Alerter, AlertKind, notify
 from perpatrader.application.model_provider import ModelCall, StructuredModelProvider
 from perpatrader.application.runs import RunRepository
+from perpatrader.application.untrusted import with_untrusted_content_policy
 from perpatrader.domain.agents import (
     AgentArtifact,
     AgentRole,
@@ -166,7 +168,12 @@ class AgentPipelineService:
         store: PipelineStore,
         provider: StructuredModelProvider,
         budget_config: PipelineBudgetConfig | None = None,
+        *,
+        alerter: Alerter | None = None,
+        network: str = "PAPER",
     ) -> None:
+        self.alerter = alerter
+        self.network = network
         self.runs = runs
         self.store = store
         self.provider = provider
@@ -393,6 +400,12 @@ class AgentPipelineService:
                     "error_type": type(exc).__name__,
                 },
             )
+            await notify(
+                self.alerter,
+                AlertKind.PIPELINE_FAILURE,
+                network=self.network,
+                message=(f"run {run_id} failed at {failure_stage.value}: {type(exc).__name__}"),
+            )
             raise
 
     async def _analyst(
@@ -490,7 +503,7 @@ class AgentPipelineService:
         call = await self.provider.generate(
             output_type,
             stage=role.value,
-            system_prompt=system_prompt,
+            system_prompt=with_untrusted_content_policy(system_prompt),
             input_payload=input_payload,
         )
         budget.record(call)

@@ -33,7 +33,7 @@ class PaperSizingAccountCapacitySource:
 
 
 class HyperliquidSizingAccountCapacitySource:
-    """Return live TESTNET capacity without exposing raw account state."""
+    """Return live TESTNET or read-only MAINNET capacity without exposing raw account state."""
 
     def __init__(self, gateway: AccountStateSource) -> None:
         self.gateway = gateway
@@ -47,7 +47,7 @@ class HyperliquidSizingAccountCapacitySource:
         equity = Decimal(str(summary.get("accountValue", "0")))
         available_margin = Decimal(str(state.get("withdrawable", "0")))
         if equity <= 0 or available_margin <= 0:
-            raise ValueError("Hyperliquid testnet account must have positive equity and margin")
+            raise ValueError("Hyperliquid account must have positive equity and margin")
         return SizingAccountCapacity(
             equity=equity,
             available_margin=available_margin,

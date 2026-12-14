@@ -50,10 +50,8 @@ async def set_kill_switch(
     service: ExecutionServiceDependency,
 ) -> DeskSnapshot:
     """Block or re-arm exposure, optionally flattening through reduce-only orders."""
-    return await service.store.set_kill_switch(
-        principal.actor_id,
-        active=body.active,
-        flatten_positions=body.flatten_positions,
+    return await service.set_kill_switch(
+        principal.actor_id, active=body.active, flatten=body.flatten_positions
     )
 
 

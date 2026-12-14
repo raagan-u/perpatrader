@@ -34,6 +34,7 @@ packages = ["src/perpatrader"]
 addopts = "-q"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = ["integration: requires an explicitly configured external service"]
 
 [tool.ruff]

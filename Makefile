@@ -1,4 +1,4 @@
-.PHONY: bootstrap dev down migrate migration-check test integration lint format check
+.PHONY: bootstrap dev down migrate migration-check test integration lint format check eval
 
 bootstrap:
 	uv sync --project backend
@@ -31,3 +31,6 @@ format:
 	uv run --project backend ruff format .
 
 check: lint test
+
+eval:
+	cd backend && uv run python -m evals.run
