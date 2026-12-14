@@ -153,6 +153,15 @@ stored with the run and passed to the agents, and the run is not blocked. A gap 
 stack being stopped) makes the score unavailable again for runs whose 24-hour-earlier point falls in
 the gap. For a demo, keep `docker compose up` running continuously for a day first.
 
+## Demo video
+
+A time-boxed, silent screen capture of about 7.5 minutes with on-screen captions, recorded on the real
+running desk (testnet fill with resting stop and take-profit, partial closes, reconcile, kill switch with
+flatten, a restart, the read-only mainnet lock, paid-model runs and read-only chat). It is deliberately
+a minimum viable recording: little time went into it, and further testing and re-recording (a
+gate-rejection clip, the free versus paid switch, a narrated version) will follow as time allows. The gaps
+are listed under [Known gaps](#known-gaps).
+
 ## Results
 
 Figures below are from real runs against OpenRouter and Hyperliquid testnet on Dec 14, 2026.
