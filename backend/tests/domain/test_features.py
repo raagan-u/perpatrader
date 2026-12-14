@@ -7,15 +7,68 @@ from perpatrader.domain.features import (
     CrowdingDirection,
     CrowdingLabel,
     CrowdingStatus,
+    DominanceInterpretation,
+    SentimentStatus,
     VolatilityStatus,
     calculate_atr_feature,
     calculate_candle_trend_feature,
     calculate_crowding_score,
+    calculate_sentiment_feature,
     calculate_sizing_plan,
 )
-from perpatrader.domain.market import CandleObservation, FundingObservation, PerpContextObservation
+from perpatrader.domain.market import (
+    CandleObservation,
+    FearGreedObservation,
+    FundingObservation,
+    GlobalSentimentObservation,
+    PerpContextObservation,
+)
 
 AS_OF = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+
+
+def test_sentiment_context_is_symbol_aware_and_deterministic() -> None:
+    history = tuple(
+        FearGreedObservation(
+            source_id=f"fear-{index}",
+            observed_at=AS_OF - timedelta(days=index),
+            available_at=AS_OF,
+            ingested_at=AS_OF,
+            value=30 - index,
+            classification="Fear",
+        )
+        for index in range(8)
+    )
+    global_metrics = GlobalSentimentObservation(
+        source_id="dominance",
+        observed_at=AS_OF,
+        available_at=AS_OF,
+        ingested_at=AS_OF,
+        btc_dominance=Decimal("58"),
+        btc_dominance_change_24h=Decimal("0.5"),
+        total_market_cap_usd=Decimal("3000000000000"),
+    )
+
+    btc = calculate_sentiment_feature(
+        symbol="BTC", fear_greed=history, global_metrics=global_metrics
+    )
+    eth = calculate_sentiment_feature(
+        symbol="ETH", fear_greed=history, global_metrics=global_metrics
+    )
+
+    assert btc.status is SentimentStatus.AVAILABLE
+    assert btc.fear_greed_change_1d == 1
+    assert btc.fear_greed_change_7d == 7
+    assert btc.dominance_interpretation is DominanceInterpretation.BTC_LEADERSHIP_STRENGTHENING
+    assert eth.dominance_interpretation is DominanceInterpretation.ALT_PARTICIPATION_WEAKENING
+
+
+def test_sentiment_context_reports_missing_data_without_guessing() -> None:
+    feature = calculate_sentiment_feature(symbol="SOL", fear_greed=(), global_metrics=None)
+
+    assert feature.status is SentimentStatus.UNAVAILABLE
+    assert feature.fear_greed_value is None
+    assert feature.dominance_interpretation is None
 
 
 def test_extreme_positive_funding_and_rising_oi_scores_crowded_longs() -> None:

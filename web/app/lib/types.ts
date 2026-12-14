@@ -219,6 +219,9 @@ export type MarketCollection = {
   open_interest: string;
   best_bid: string | null;
   best_ask: string | null;
+  sentiment_available: boolean;
+  fear_greed_value: number | null;
+  btc_dominance: string | null;
 };
 
 export type LiveFeedStatus = {
@@ -287,6 +290,19 @@ export type CandleTrendFeature = {
   price_vs_sma_slow_pct: string | null;
 };
 
+export type SentimentFeature = {
+  version: string;
+  status: "AVAILABLE" | "PARTIAL" | "UNAVAILABLE";
+  symbol: string;
+  fear_greed_value: number | null;
+  fear_greed_classification: string | null;
+  fear_greed_change_1d: number | null;
+  fear_greed_change_7d: number | null;
+  btc_dominance: string | null;
+  btc_dominance_change_24h: string | null;
+  dominance_interpretation: string | null;
+};
+
 export type RunPreparation = {
   run_id: string;
   as_of: string;
@@ -301,5 +317,6 @@ export type RunPreparation = {
   };
   crowding: CrowdingFeature | null;
   trend: CandleTrendFeature;
+  sentiment: SentimentFeature;
   evidence_ids: string[];
 };

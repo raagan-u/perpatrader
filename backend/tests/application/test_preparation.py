@@ -12,6 +12,8 @@ from perpatrader.domain.features import (
     CandleTrendStatus,
     CrowdingFeature,
     CrowdingStatus,
+    SentimentFeature,
+    SentimentStatus,
     VolatilityFeature,
     VolatilityStatus,
 )
@@ -58,6 +60,7 @@ class CapturingWriter:
         crowding: CrowdingFeature | None,
         volatility: VolatilityFeature,
         trend: CandleTrendFeature,
+        sentiment: SentimentFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot:
         del market, actor_id
@@ -70,6 +73,7 @@ class CapturingWriter:
             crowding=crowding,
             volatility=volatility,
             trend=trend,
+            sentiment=sentiment,
             evidence_ids=(),
         )
 
@@ -89,6 +93,7 @@ async def test_prepare_run_accepts_fresh_critical_evidence() -> None:
     assert prepared.crowding.status is CrowdingStatus.INSUFFICIENT_FUNDING_HISTORY
     assert prepared.volatility.status is VolatilityStatus.AVAILABLE
     assert prepared.trend.status is CandleTrendStatus.INSUFFICIENT_HISTORY
+    assert prepared.sentiment.status is SentimentStatus.UNAVAILABLE
 
 
 @pytest.mark.asyncio
@@ -102,7 +107,9 @@ async def test_prepare_run_forces_no_decision_for_stale_mark() -> None:
     assert prepared is not None
     assert prepared.status == "NO_DECISION"
     assert prepared.readiness.no_decision_reason is NoDecisionReason.CRITICAL_DATA_STALE
-    failed = {check.name for check in prepared.readiness.checks if not check.passed}
+    failed = {
+        check.name for check in prepared.readiness.checks if not check.passed and check.critical
+    }
     assert failed == {"mark_and_open_interest"}
 
 

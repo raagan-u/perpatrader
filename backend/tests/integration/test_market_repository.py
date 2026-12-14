@@ -8,11 +8,14 @@ from sqlalchemy import delete, func, select
 from perpatrader.domain.market import (
     BookLevel,
     CandleObservation,
+    FearGreedObservation,
     FundingObservation,
+    GlobalSentimentObservation,
     LiveMarketUpdate,
     MarketEvidenceBatch,
     OrderBookObservation,
     PerpContextObservation,
+    SentimentEvidenceBatch,
 )
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.db.models import (
@@ -21,6 +24,7 @@ from perpatrader.infrastructure.db.models import (
     MarketCandle,
     OrderBookSnapshot,
     PerpMarketSnapshot,
+    SentimentObservationRecord,
 )
 from perpatrader.infrastructure.db.session import Database
 
@@ -45,11 +49,14 @@ async def test_store_market_batch_is_idempotent() -> None:
                 symbol="TSTBTC", network="MAINNET", as_of=batch.collected_at
             )
 
-            assert first_counts == second_counts == (1, 1, 1, 1, 1)
+            assert first_counts == second_counts == (1, 1, 1, 1, 1, 1, 1)
             assert [item.source_id for item in point_in_time.candles] == ["test:candle:final"]
             assert point_in_time.forming_candle is not None
             assert point_in_time.context is not None
             assert point_in_time.context.source_id == "test:context"
+            assert point_in_time.fear_greed[0].value == 25
+            assert point_in_time.global_sentiment is not None
+            assert point_in_time.global_sentiment.btc_dominance == Decimal("58.2")
     finally:
         async with database.session_factory() as cleanup:
             for model in (
@@ -58,6 +65,7 @@ async def test_store_market_batch_is_idempotent() -> None:
                 FundingRateObservation,
                 PerpMarketSnapshot,
                 OrderBookSnapshot,
+                SentimentObservationRecord,
             ):
                 await cleanup.execute(delete(model).where(model.source_id.like("test:%")))
             await cleanup.commit()
@@ -116,13 +124,15 @@ async def _count(session: object, model: object, source_id: str) -> int:
     return int(value or 0)
 
 
-async def _row_counts(session: object) -> tuple[int, int, int, int, int]:
+async def _row_counts(session: object) -> tuple[int, int, int, int, int, int, int]:
     return (
         await _count(session, MarketCandle, "test:candle:final"),
         await _count(session, FormingCandleObservation, "test:candle:forming"),
         await _count(session, FundingRateObservation, "test:funding"),
         await _count(session, PerpMarketSnapshot, "test:context"),
         await _count(session, OrderBookSnapshot, "test:book"),
+        await _count(session, SentimentObservationRecord, "test:fear"),
+        await _count(session, SentimentObservationRecord, "test:dominance"),
     )
 
 
@@ -194,5 +204,28 @@ def _batch() -> MarketEvidenceBatch:
             ingested_at=now,
             bids=(BookLevel(price=Decimal("100000"), size=Decimal("1"), order_count=1),),
             asks=(BookLevel(price=Decimal("100001"), size=Decimal("1"), order_count=1),),
+        ),
+        sentiment=SentimentEvidenceBatch(
+            source="COINMARKETCAP",
+            collected_at=now,
+            fear_greed=(
+                FearGreedObservation(
+                    source_id="test:fear",
+                    observed_at=now,
+                    available_at=now,
+                    ingested_at=now,
+                    value=25,
+                    classification="Fear",
+                ),
+            ),
+            global_metrics=GlobalSentimentObservation(
+                source_id="test:dominance",
+                observed_at=now,
+                available_at=now,
+                ingested_at=now,
+                btc_dominance=Decimal("58.2"),
+                btc_dominance_change_24h=Decimal("-0.2"),
+                total_market_cap_usd=Decimal("3000000000000"),
+            ),
         ),
     )

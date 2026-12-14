@@ -14,10 +14,12 @@ from perpatrader.domain.decisions import (
 from perpatrader.domain.features import (
     CandleTrendFeature,
     CrowdingFeature,
+    SentimentFeature,
     VolatilityFeature,
     calculate_atr_feature,
     calculate_candle_trend_feature,
     calculate_crowding_score,
+    calculate_sentiment_feature,
 )
 from perpatrader.domain.market import PointInTimeMarketData, PointInTimeMarketRepository
 
@@ -30,6 +32,7 @@ class RunPreparationSnapshot(DomainModel):
     crowding: CrowdingFeature | None
     volatility: VolatilityFeature
     trend: CandleTrendFeature
+    sentiment: SentimentFeature
     evidence_ids: tuple[UUID, ...]
 
 
@@ -43,6 +46,7 @@ class RunPreparationWriter(Protocol):
         crowding: CrowdingFeature | None,
         volatility: VolatilityFeature,
         trend: CandleTrendFeature,
+        sentiment: SentimentFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot: ...
 
@@ -88,6 +92,11 @@ class PrepareRunService:
         )
         volatility = calculate_atr_feature(market.candles)
         trend = calculate_candle_trend_feature(market.candles)
+        sentiment = calculate_sentiment_feature(
+            symbol=run.symbol,
+            fear_greed=market.fear_greed,
+            global_metrics=market.global_sentiment,
+        )
         return await self.writer.persist(
             run=run,
             market=market,
@@ -95,6 +104,7 @@ class PrepareRunService:
             crowding=crowding,
             volatility=volatility,
             trend=trend,
+            sentiment=sentiment,
             actor_id=actor_id,
         )
 
@@ -129,5 +139,21 @@ def _requirements(market: PointInTimeMarketData) -> tuple[DataRequirement, ...]:
             available_at=(market.forming_candle.available_at if market.forming_candle else None),
             max_age=timedelta(seconds=30),
             source_id=market.forming_candle.source_id if market.forming_candle else None,
+        ),
+        DataRequirement(
+            name="fear_and_greed",
+            critical=False,
+            available_at=market.fear_greed[0].available_at if market.fear_greed else None,
+            max_age=timedelta(hours=36),
+            source_id=market.fear_greed[0].source_id if market.fear_greed else None,
+        ),
+        DataRequirement(
+            name="btc_dominance",
+            critical=False,
+            available_at=(
+                market.global_sentiment.available_at if market.global_sentiment else None
+            ),
+            max_age=timedelta(minutes=30),
+            source_id=(market.global_sentiment.source_id if market.global_sentiment else None),
         ),
     )

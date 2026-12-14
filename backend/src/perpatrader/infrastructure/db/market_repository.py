@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from perpatrader.domain.market import (
     BookLevel,
     CandleObservation,
+    FearGreedObservation,
     FundingObservation,
+    GlobalSentimentObservation,
     LiveMarketQuote,
     LiveMarketUpdate,
     MarketEvidenceBatch,
@@ -332,6 +334,27 @@ class SqlAlchemyMarketDataRepository:
             key=lambda item: abs(item.observed_at - baseline_target),
             default=None,
         )
+        fear_greed_rows = (
+            await self.session.scalars(
+                select(SentimentObservationRecord)
+                .where(
+                    SentimentObservationRecord.kind == "FEAR_GREED",
+                    SentimentObservationRecord.available_at <= as_of,
+                    SentimentObservationRecord.observed_at >= as_of - timedelta(days=8),
+                )
+                .order_by(SentimentObservationRecord.observed_at.desc())
+                .limit(8)
+            )
+        ).all()
+        global_sentiment_row = await self.session.scalar(
+            select(SentimentObservationRecord)
+            .where(
+                SentimentObservationRecord.kind == "GLOBAL_METRICS",
+                SentimentObservationRecord.available_at <= as_of,
+            )
+            .order_by(SentimentObservationRecord.available_at.desc())
+            .limit(1)
+        )
         return PointInTimeMarketData(
             source="HYPERLIQUID",
             network=network,
@@ -345,6 +368,14 @@ class SqlAlchemyMarketDataRepository:
             context=_context_observation(context) if context is not None else None,
             oi_baseline=_context_observation(baseline) if baseline is not None else None,
             order_book=_book_observation(book) if book is not None else None,
+            fear_greed=tuple(
+                FearGreedObservation.model_validate(item.payload) for item in fear_greed_rows
+            ),
+            global_sentiment=(
+                GlobalSentimentObservation.model_validate(global_sentiment_row.payload)
+                if global_sentiment_row is not None
+                else None
+            ),
         )
 
 
