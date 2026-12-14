@@ -149,8 +149,7 @@ the gap. For a demo, keep `docker compose up` running continuously for a day fir
 
 ## Results
 
-Figures below are from real runs against OpenRouter on Dec 14, 2026. Rows marked **pending** need testnet
-orders or the final account total and are not estimated.
+Figures below are from real runs against OpenRouter and Hyperliquid testnet on Dec 14, 2026.
 
 **Eval suite** (19 cases, `python -m evals.run`; see [Model profiles and evals](#model-profiles-and-evals)):
 
@@ -176,9 +175,26 @@ way):
 
 | Measure | Value |
 | --- | --- |
-| Order latency p50 / p95 (testnet) | **pending** (needs testnet fills; see [Order latency](#order-latency)) |
-| Total LLM spend | **pending** final figure; the OpenRouter key showed $0.162 of lifetime usage on Dec 14, covering all development and eval runs |
+| Order latency p50 / p95 (testnet) | **1,347 ms / 2,722 ms** over 4 orders (1 entry, 3 reduce-only exits); see [Order latency](#order-latency) |
+| Total LLM spend | about **$0.19**: $0.177 on the development key (all development, evals and recorded runs) plus $0.014 on the replacement key |
 | Crowding score | unavailable until 24 h of continuous open-interest history exists; see [Crowding score availability](#crowding-score-availability) |
+
+## Testnet evidence
+
+Public testnet account: `0xf3AaB07F257FEd4951B4644d7A26a9b464B7a0Ac` (trade-only API wallet; the key never leaves the
+API container). All orders below are from run `cc0ca810`, a BTC `SHORT` proposed by the paid model and
+approved in the UI on Dec 14, 2026:
+
+| Order | Venue order id | Result |
+| --- | --- | --- |
+| Entry, SELL 0.00208 BTC | `67121857130` | filled at 47,993, acknowledged in 2,722 ms |
+| Stop-loss (reduce-only trigger) | `67121881993` | resting on the venue |
+| Take-profit (reduce-only trigger) | `67121882568` | resting on the venue |
+| Partial close, 50% | `67122148725` | filled at 47,842 in 1,704 ms |
+| Second 50% close | `67122283815` | filled at 47,777 in 1,347 ms |
+| Kill switch with flatten | `67122305498` | filled at 47,792 in 931 ms; position flat |
+
+The recorded session also covers a restart with a healthy reconcile and the read-only mainnet lock.
 
 ## Where AI helped, and where it was wrong
 
