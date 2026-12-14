@@ -122,6 +122,10 @@ class PipelineStore(Protocol):
     ) -> None: ...
 
 
+class PastResultsSource(Protocol):
+    async def past_results(self, symbol: str, now: datetime) -> dict[str, object]: ...
+
+
 class PipelineBudgetExceeded(RuntimeError):
     pass
 
@@ -228,7 +232,9 @@ class AgentPipelineService:
         *,
         alerter: Alerter | None = None,
         network: str = "PAPER",
+        outcomes: PastResultsSource | None = None,
     ) -> None:
+        self.outcomes = outcomes
         self.alerter = alerter
         self.network = network
         self.runs = runs
@@ -383,17 +389,23 @@ class AgentPipelineService:
                 )
                 risk_reviews = (advocate_call.output, skeptic_call.output)
                 failure_stage = AgentRole.PORTFOLIO_MANAGER
+                past_results = await self._past_results(run.symbol)
                 pm_call = await self._generate(
                     PortfolioReview,
                     role=AgentRole.PORTFOLIO_MANAGER,
                     system_prompt=(
                         "Approve, resize downward, or reject the candidate. Consider both opposing "
                         "risk reviews. You may never enlarge the deterministic candidate notional. "
-                        "Keep raw evidence IDs out of the prose rationale."
+                        "Keep raw evidence IDs out of the prose rationale. past_results is the "
+                        "desk's own scored decision history (fixed 24h horizon, net of assumed "
+                        "fees and funding); weigh it as calibration, treat small samples as "
+                        "noise, and never use it to enlarge a size or invent a track record "
+                        "when it is empty."
                     ),
                     input_payload={
                         **review_payload,
                         "risk_reviews": [review.model_dump(mode="json") for review in risk_reviews],
+                        "past_results": past_results,
                     },
                     evidence_ids=(),
                     budget=budget,
@@ -471,6 +483,19 @@ class AgentPipelineService:
                 ),
             )
             raise
+
+    async def _past_results(self, symbol: str) -> dict[str, object]:
+        """Scored history for the Portfolio Manager; a failure here must never block the run."""
+        if self.outcomes is None:
+            return {"scored": 0, "note": "Outcome scoring is not configured for this run."}
+        try:
+            return await self.outcomes.past_results(symbol, datetime.now(UTC))
+        except Exception:
+            logger.exception("past_results_failed", extra={"event": "past_results_failed"})
+            return {
+                "scored": 0,
+                "note": "Past results are unavailable right now; do not assume a track record.",
+            }
 
     async def _analyst(
         self,

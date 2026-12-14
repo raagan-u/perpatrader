@@ -412,6 +412,39 @@ class OrderRecord(Base):
     )
 
 
+class DecisionOutcomeRecord(Base):
+    """Fixed-horizon score of one past analysis decision; written once per evaluator version."""
+
+    __tablename__ = "decision_outcomes"
+    __table_args__ = (
+        UniqueConstraint("run_id", "evaluator_version", name="uq_decision_outcomes_run_version"),
+        Index("ix_decision_outcomes_evaluated", "evaluated_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    analysis_outcome: Mapped[str] = mapped_column(String(32), nullable=False)
+    evaluator_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    horizon_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    label: Mapped[str] = mapped_column(String(24), nullable=False)
+    entry_mark: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    exit_mark: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    entry_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exit_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    gross_bps: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    fees_bps: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    funding_bps: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    net_bps: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    funding_source: Mapped[str | None] = mapped_column(String(24))
+    detail: Mapped[JSON] = mapped_column(JSONB, nullable=False, default=dict)
+    evaluated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class OrderTransitionRecord(Base):
     __tablename__ = "order_transitions"
     __table_args__ = (Index("ix_order_transitions_order_id_id", "order_id", "id"),)

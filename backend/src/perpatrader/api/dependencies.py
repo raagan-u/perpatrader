@@ -22,6 +22,7 @@ from perpatrader.infrastructure.db.mainnet_execution_repository import (
     MainnetReadOnlyExecutionStore,
 )
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
+from perpatrader.infrastructure.db.outcome_repository import SqlAlchemyOutcomeStore
 from perpatrader.infrastructure.db.pipeline_repository import SqlAlchemyPipelineStore
 from perpatrader.infrastructure.db.preparation_repository import SqlAlchemyRunPreparationWriter
 from perpatrader.infrastructure.db.run_repository import SqlAlchemyRunRepository
@@ -98,6 +99,7 @@ def get_agent_pipeline_service(
         ),
         alerter=request.app.state.alerter,
         network=network.value,
+        outcomes=SqlAlchemyOutcomeStore(session),
     )
 
 
