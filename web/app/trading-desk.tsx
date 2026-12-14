@@ -369,7 +369,10 @@ export function TradingDesk() {
     setPhase("Loaded from durable run history.");
     try {
       const events = historyRun?.id === run.id ? historyEvents : await loadRunEvents(token, run.id);
-      setPipeline(pipelineFromEvents(run, events));
+      const restored = pipelineFromEvents(run, events);
+      setPipeline(restored);
+      // A reopened ticket must carry its size, or Approve silently does nothing.
+      if (restored?.intent) setSize(restored.intent.notional);
       setApproval(approvalFromEvents(run, events));
     } catch (cause) {
       handleFailure(cause, "Could not restore the historical run");
