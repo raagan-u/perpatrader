@@ -6,10 +6,14 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, TypeVar
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from perpatrader.application.alerts import Alerter, AlertKind, notify
-from perpatrader.application.model_provider import ModelCall, StructuredModelProvider
+from perpatrader.application.model_provider import (
+    ModelCall,
+    ModelProviderRequestError,
+    StructuredModelProvider,
+)
 from perpatrader.application.runs import RunRepository
 from perpatrader.application.untrusted import with_untrusted_content_policy
 from perpatrader.domain.agents import (
@@ -120,6 +124,59 @@ class PipelineStore(Protocol):
 
 class PipelineBudgetExceeded(RuntimeError):
     pass
+
+
+_PROVIDER_STATUS_HINTS = {
+    401: "API key rejected",
+    402: "OpenRouter credits exhausted (add credits)",
+    403: "API key not permitted for this model",
+    404: "model not found",
+    408: "provider timed out",
+    429: "rate limited by the provider",
+    502: "provider returned an error",
+    503: "provider unavailable",
+}
+
+
+def _failure_cause(exc: Exception) -> str:
+    if isinstance(exc, ModelProviderRequestError):
+        hint = _PROVIDER_STATUS_HINTS.get(exc.status_code, "provider rejected the request")
+        detail = " ".join(exc.detail.split())[:160]
+        return f"{hint} (HTTP {exc.status_code}): {detail}"
+    if isinstance(exc, PipelineBudgetExceeded):
+        return "per-run model budget (calls, tokens or cost) was reached"
+    if isinstance(exc, ValidationError):
+        return "model output failed schema validation after the repair attempt"
+    if isinstance(exc, TimeoutError):
+        return "model call timed out"
+    message = " ".join(str(exc).split())[:160]
+    return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+
+
+def describe_pipeline_failure(
+    exc: Exception,
+    *,
+    symbol: str,
+    run_id: UUID,
+    stage: AgentRole,
+    model: str,
+    reason: NoDecisionReason | None,
+) -> str:
+    """One readable alert line: what ran, where it broke, why, and what state it was left in."""
+    where = (
+        "the analyst stage"
+        if stage is AgentRole.MARKET_ANALYST
+        else stage.value.replace("_", " ").title()
+    )
+    outcome = (
+        f"Run saved as {reason.value}"
+        if reason is not None
+        else "The market judgment was kept; only the proposal failed"
+    )
+    return (
+        f"{symbol} analysis #{str(run_id)[:8]} failed at {where} on {model}: "
+        f"{_failure_cause(exc).rstrip('. ')}. {outcome}; no order was sent."
+    )
 
 
 class _Budget:
@@ -404,7 +461,14 @@ class AgentPipelineService:
                 self.alerter,
                 AlertKind.PIPELINE_FAILURE,
                 network=self.network,
-                message=(f"run {run_id} failed at {failure_stage.value}: {type(exc).__name__}"),
+                message=describe_pipeline_failure(
+                    exc,
+                    symbol=run.symbol,
+                    run_id=run_id,
+                    stage=failure_stage,
+                    model=str(getattr(self.provider, "model", "unknown")),
+                    reason=reason,
+                ),
             )
             raise
 
