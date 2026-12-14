@@ -12,6 +12,7 @@ import type {
   Approval,
   CopilotAnswer,
   Desk,
+  LatencyReport,
   LiveFeedStatus,
   LiveMarketQuote,
   MarketCollection,
@@ -56,6 +57,7 @@ export function TradingDesk() {
   const [liveFeed, setLiveFeed] = useState<LiveFeedStatus | null>(null);
   const [liveQuote, setLiveQuote] = useState<LiveMarketQuote | null>(null);
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
+  const [latency, setLatency] = useState<LatencyReport | null>(null);
   const [size, setSize] = useState("1000");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [phase, setPhase] = useState("Ready to open a point-in-time run.");
@@ -87,14 +89,16 @@ export function TradingDesk() {
     if (!token) return;
     if (!silent) setBusyAction("refresh");
     try {
-      const [nextDesk, nextRuns, nextLiveFeed] = await Promise.all([
+      const [nextDesk, nextRuns, nextLiveFeed, nextLatency] = await Promise.all([
         apiJson<Desk>(token, "/api/v1/desk"),
         apiJson<Run[]>(token, "/api/v1/runs"),
         apiJson<LiveFeedStatus>(token, "/api/v1/market/live/status"),
+        apiJson<LatencyReport>(token, "/api/v1/desk/latency").catch(() => null),
       ]);
       setDesk(nextDesk);
       setRuns(nextRuns);
       setLiveFeed(nextLiveFeed);
+      setLatency(nextLatency);
       setConnected(true);
       setHistoryRun((current) => current ?? nextRuns[0] ?? null);
     } catch (cause) {
@@ -166,15 +170,17 @@ export function TradingDesk() {
     setError(null);
     setBusyAction("sign-in");
     try {
-      const [nextDesk, nextRuns, nextLiveFeed] = await Promise.all([
+      const [nextDesk, nextRuns, nextLiveFeed, nextLatency] = await Promise.all([
         apiJson<Desk>(candidate, "/api/v1/desk"),
         apiJson<Run[]>(candidate, "/api/v1/runs"),
         apiJson<LiveFeedStatus>(candidate, "/api/v1/market/live/status"),
+        apiJson<LatencyReport>(candidate, "/api/v1/desk/latency").catch(() => null),
       ]);
       setToken(candidate);
       setDesk(nextDesk);
       setRuns(nextRuns);
       setLiveFeed(nextLiveFeed);
+      setLatency(nextLatency);
       setHistoryRun(nextRuns[0] ?? null);
       setConnected(true);
     } catch (cause) {
@@ -441,6 +447,7 @@ export function TradingDesk() {
         )}
         {tab === "history" && (
           <HistoryScreen
+            latency={latency}
             runs={runs}
             selectedRun={historyRun}
             events={historyEvents}

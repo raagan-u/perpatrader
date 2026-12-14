@@ -335,3 +335,20 @@ export type RunPreparation = {
   sentiment: SentimentFeature;
   evidence_ids: string[];
 };
+
+export type LatencyBucket = {
+  label: string;
+  lower_ms: number;
+  upper_ms: number | null;
+  count: number;
+};
+
+export type LatencyReport = {
+  network: string;
+  count: number;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  max_ms: number | null;
+  buckets: LatencyBucket[];
+  basis: string;
+};
