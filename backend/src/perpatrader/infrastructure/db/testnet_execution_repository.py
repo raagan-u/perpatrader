@@ -804,6 +804,10 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         order.average_fill_price = weighted / total
         self._transition(order, OrderState.FILLED, reason="testnet_reconciled_fill")
         if order.purpose == "ENTRY":
+            run = await self.session.get(AnalysisRun, order.run_id)
+            if run is not None:  # a fill found by reconciliation must advance the run too
+                run.status = "FILLED"
+                run.proposal_disposition = "EXECUTED"
             protected = await self.session.scalar(
                 select(OrderRecord.id).where(
                     OrderRecord.parent_order_id == order.id,

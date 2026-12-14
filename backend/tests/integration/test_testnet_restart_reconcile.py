@@ -246,6 +246,10 @@ async def test_restart_resolves_a_filled_order_and_attaches_protection() -> None
             await session.refresh(order)
             assert order.state == OrderState.FILLED.value
             assert order.venue_order_id == "9001"
+            run = await session.get(AnalysisRun, run_id)
+            assert run is not None
+            await session.refresh(run)
+            assert (run.status, run.proposal_disposition) == ("FILLED", "EXECUTED")
             assert (
                 await session.scalar(select(FillRecord).where(FillRecord.order_id == order_id))
                 is not None
