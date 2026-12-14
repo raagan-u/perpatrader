@@ -76,6 +76,16 @@ docker compose exec api uv run --no-dev python -m perpatrader.cli kill [--flatte
 docker compose exec api uv run --no-dev python -m perpatrader.cli rearm
 ```
 
+## Mainnet profile (read-only)
+
+Set `EXECUTION_NETWORK=MAINNET` and `HYPERLIQUID_MAINNET_ACCOUNT_ADDRESS=0x...` (a public address;
+no key). The desk connects to mainnet, reads that account's equity, positions and open orders, and
+refuses every write: approvals, reductions and kill-switch re-arming return `409 MAINNET is locked`.
+The kill switch is permanently armed and the shell shows the red MAINNET banner. The profile has its
+own tighter limits ($500 per order, 1x leverage). Startup fails if a testnet private key is also set,
+because testnet and mainnet credentials are never loaded together. Reconciliation reports any position
+or order on the account as external, since this desk never trades there.
+
 ## Known gaps
 
 - **Copilot writes are cut.** The copilot is read-only; "run an analysis", "cut my position" and "kill
@@ -147,21 +157,22 @@ way):
 ## Where AI helped, and where it was wrong
 
 AI coding tools wrote most of the first draft of the backend, UI and tests under my direction; I
-reviewed and changed what I shipped. Concrete failure modes seen: a generated candle lookup passed
-`"mainnet"` while the database stores `"MAINNET"`, so the tool silently returned no data and the
-model fell back to unrelated history; the first copilot answered a price-history question from the
-latest fill; generated formatting runs touched unrelated files. Each is now covered by a regression
-test or eval case.
+reviewed, ran and changed what I shipped. They were fastest on typed contracts, migration and test
+boilerplate, and UI scaffolding.
 
-### Mainnet profile (read-only)
+Where it was wrong:
 
-Set `EXECUTION_NETWORK=MAINNET` and `HYPERLIQUID_MAINNET_ACCOUNT_ADDRESS=0x...` (a public address;
-no key). The desk connects to mainnet, reads that account's equity, positions and open orders, and
-refuses every write: approvals, reductions and kill-switch re-arming return `409 MAINNET is locked`.
-The kill switch is permanently armed and the shell shows the red MAINNET banner. The profile has its
-own tighter limits ($500 per order, 1x leverage). Startup fails if a testnet private key is also set,
-because testnet and mainnet credentials are never loaded together. Reconciliation reports any position
-or order on the account as external, since this desk never trades there.
+- **It collapsed "could not decide" into `NO_TRADE`.** Its default was a three-outcome pipeline, so
+  missing data or a failed agent looked like the market saying "no edge". I separated `NO_TRADE`
+  (evidence was sufficient, no edge) from `NO_DECISION` (the system could not decide safely), so an
+  outage is never counted as a market view. See [`DECISIONS.md`](DECISIONS.md), section 1.
+- **Reconcile ignored the venue's answer.** `DECISIONS.md` promises ambiguous submissions are
+  reconciled by client order id. The generated code queried the venue but did nothing with a "yes", so
+  after a restart a filled order stayed `SUBMIT_UNKNOWN` with no stop or take-profit. Unit tests passed;
+  a restart-mid-order integration test caught it, and now guards the fix.
+- **Smaller misses**, each now a regression test or eval case: a candle lookup used `"mainnet"` where the
+  database stores `"MAINNET"`; `docker compose up` shipped without running migrations; a reasoning
+  model's default token cap returned empty responses.
 
 ## Workspace
 
