@@ -489,8 +489,11 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             fills_by_oid.setdefault(str(fill.get("oid")), []).append(fill)
         differences: list[str] = []
         for order in local:
+            if order.state == OrderState.SUBMIT_UNKNOWN.value and order.venue_order_id is None:
+                await self._resolve_unknown_submission(order, fills_by_oid, differences)
+                continue
             if order.venue_order_id in by_oid:
-                if order.state in {OrderState.SUBMIT_UNKNOWN.value, OrderState.SUBMITTED.value}:
+                if order.state == OrderState.SUBMITTED.value:
                     self._transition(
                         order, OrderState.ACKNOWLEDGED, reason="testnet_reconciled_open"
                     )
@@ -498,12 +501,6 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             matched = fills_by_oid.get(str(order.venue_order_id), [])
             if matched:
                 await self._persist_venue_fills(order, matched)
-            elif order.state == OrderState.SUBMIT_UNKNOWN.value:
-                query = await asyncio.to_thread(
-                    self.gateway.query_by_client_id, order.client_order_id
-                )
-                if query.get("status") != "order":
-                    differences.append(f"AMBIGUOUS_SUBMISSION:{order.client_order_id}")
             elif order.state in {OrderState.ACKNOWLEDGED.value, OrderState.PARTIALLY_FILLED.value}:
                 differences.append(f"MISSING_VENUE_ORDER:{order.client_order_id}")
         position_symbols = {position.symbol for position in _positions(state)}
@@ -523,6 +520,47 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             checked_positions=len(position_symbols),
             checked_open_orders=len(venue_orders),
         )
+
+    async def _resolve_unknown_submission(
+        self,
+        order: OrderRecord,
+        fills_by_oid: dict[str, list[dict[str, Any]]],
+        differences: list[str],
+    ) -> None:
+        """Ask the venue about our client order id and adopt its answer; never resubmit."""
+        query = await asyncio.to_thread(self.gateway.query_by_client_id, order.client_order_id)
+        detail = query.get("order", {}).get("order", {}) if query.get("status") == "order" else {}
+        oid, status = detail.get("oid"), str(detail.get("status", ""))
+        if oid is None:
+            differences.append(f"AMBIGUOUS_SUBMISSION:{order.client_order_id}")
+            return
+        order.venue_order_id = str(oid)
+        run = (
+            await self.session.get(AnalysisRun, order.run_id) if order.purpose == "ENTRY" else None
+        )
+        if status == "open":
+            self._transition(order, OrderState.ACKNOWLEDGED, reason="testnet_reconciled_open")
+            if run is not None:
+                run.status = "SUBMITTED"
+        elif status == "filled":
+            matched = fills_by_oid.get(str(oid), [])
+            if not matched:
+                differences.append(f"FILLED_WITHOUT_FILLS:{order.client_order_id}")
+                return
+            await self._persist_venue_fills(order, matched)
+            if run is not None:
+                run.status = "FILLED"
+                run.proposal_disposition = "EXECUTED"
+        elif "reject" in status.lower():
+            self._transition(order, OrderState.REJECTED, reason="testnet_reconciled_rejected")
+            if run is not None:
+                run.status = "REJECTED"
+        elif "cancel" in status.lower():
+            self._transition(order, OrderState.EXPIRED, reason="testnet_reconciled_cancelled")
+            if run is not None:
+                run.status = "EXPIRED"
+        else:
+            differences.append(f"UNKNOWN_VENUE_STATUS:{order.client_order_id}:{status}")
 
     async def set_kill_switch(
         self, actor_id: str, *, active: bool, flatten_positions: bool = False
