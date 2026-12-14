@@ -91,6 +91,8 @@ def get_agent_pipeline_service(
             maximum_tokens=request.app.state.settings.model_maximum_tokens,
             maximum_cost_usd=request.app.state.settings.model_maximum_cost_usd,
         ),
+        alerter=request.app.state.alerter,
+        network=network.value,
     )
 
 
@@ -108,10 +110,12 @@ def get_execution_service(
                 gateway=request.app.state.testnet_gateway,
             ),
             network=Network.TESTNET,
+            alerter=request.app.state.alerter,
         )
     return ApprovalExecutionService(
         SqlAlchemyExecutionStore(
             session, model_profile=request.app.state.settings.active_model_profile
         ),
         network=Network.PAPER,
+        alerter=request.app.state.alerter,
     )

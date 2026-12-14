@@ -14,8 +14,10 @@ from perpatrader.api.copilot import router as copilot_router
 from perpatrader.api.desk import router as desk_router
 from perpatrader.api.market import router as market_router
 from perpatrader.api.runs import router as runs_router
+from perpatrader.application.alerts import NullAlerter
 from perpatrader.config import Settings, get_settings
 from perpatrader.domain.market import LiveMarketUpdate
+from perpatrader.infrastructure.alerts import DiscordWebhookAlerter
 from perpatrader.infrastructure.coinmarketcap import CoinMarketCapSentimentSource
 from perpatrader.infrastructure.db import Database
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
@@ -142,6 +144,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         if resolved_settings.openrouter_api_key
         else DemoStructuredProvider()
+    )
+    application.state.alerter = (
+        DiscordWebhookAlerter(resolved_settings.alert_webhook_url.get_secret_value())
+        if resolved_settings.alert_webhook_url is not None
+        else NullAlerter()
     )
     application.state.testnet_gateway = None
     if resolved_settings.execution_network == "TESTNET":

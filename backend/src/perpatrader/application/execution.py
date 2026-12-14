@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field
 
+from perpatrader.application.alerts import Alerter, AlertKind, notify
 from perpatrader.domain.common import DomainModel
 from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
 from perpatrader.domain.risk import GateDecision, Network, RiskContext, RiskGate, RiskLimits
@@ -187,8 +188,16 @@ class ExecutionStore(Protocol):
 
 class ApprovalExecutionService:
     """Turn trader actions into gated PAPER or TESTNET execution-store calls."""
-    def __init__(self, store: ExecutionStore, *, network: Network = Network.PAPER) -> None:
+
+    def __init__(
+        self,
+        store: ExecutionStore,
+        *,
+        network: Network = Network.PAPER,
+        alerter: Alerter | None = None,
+    ) -> None:
         self.store = store
+        self.alerter = alerter
         if network is Network.MAINNET:
             raise ValueError("MAINNET execution is permanently locked")
         self.network = network
@@ -252,7 +261,45 @@ class ApprovalExecutionService:
             gate_passed=gate.passed,
             status=result.status,
         )
+        await self._alert_execution(run_id, intent, gate, result)
         return result
+
+    async def _alert_execution(
+        self, run_id: UUID, intent: OrderIntent, gate: GateDecision, result: ApprovalResult
+    ) -> None:
+        if not gate.passed:
+            await notify(
+                self.alerter,
+                AlertKind.GATE_REJECTION,
+                network=self.network.value,
+                message=f"run {run_id} {intent.symbol} {intent.side.value}: {result.message}",
+            )
+        elif result.fill_id is not None:
+            await notify(
+                self.alerter,
+                AlertKind.FILL,
+                network=self.network.value,
+                message=(
+                    f"run {run_id} {intent.symbol} {intent.side.value} "
+                    f"notional {intent.notional} filled (order {result.order_id})"
+                ),
+            )
+
+    async def set_kill_switch(self, actor_id: str, *, active: bool, flatten: bool) -> DeskSnapshot:
+        """Toggle the kill switch through the store and report the change on the alert channel."""
+        snapshot = await self.store.set_kill_switch(
+            actor_id, active=active, flatten_positions=flatten
+        )
+        await notify(
+            self.alerter,
+            AlertKind.KILL_SWITCH,
+            network=self.network.value,
+            message=(
+                f"kill switch {'ARMED' if active else 're-armed'}"
+                f"{' with flatten' if flatten else ''} by {actor_id}"
+            ),
+        )
+        return snapshot
 
     async def reduce_position(
         self,
@@ -303,7 +350,14 @@ class ApprovalExecutionService:
             ),
             limits=self._limits(),
         )
-        return await self.store.execute_reduction(candidate, intent, command, gate, actor_id)
+        result = await self.store.execute_reduction(candidate, intent, command, gate, actor_id)
+        await notify(
+            self.alerter,
+            AlertKind.FILL if result.fill_id is not None else AlertKind.GATE_REJECTION,
+            network=self.network.value,
+            message=f"{candidate.symbol} reduce-only: {result.message}",
+        )
+        return result
 
     def _limits(self) -> RiskLimits:
         return RiskLimits(

@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     model_maximum_calls: int = Field(default=10, ge=1, le=30)
     model_maximum_tokens: int = Field(default=100_000, ge=1)
     model_maximum_cost_usd: Decimal = Field(default=Decimal("1.00"), ge=0)
+    alert_webhook_url: SecretStr | None = None
     trader_api_token: str = Field(default="dev-trader-token", min_length=16)
     hyperliquid_api_url: str = "https://api.hyperliquid.xyz"
     hyperliquid_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
@@ -51,6 +52,7 @@ class Settings(BaseSettings):
         "hyperliquid_testnet_private_key",
         "hyperliquid_testnet_account_address",
         "openrouter_reasoning_effort",
+        "alert_webhook_url",
         mode="before",
     )
     @classmethod

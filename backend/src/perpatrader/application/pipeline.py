@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
+from perpatrader.application.alerts import Alerter, AlertKind, notify
 from perpatrader.application.model_provider import ModelCall, StructuredModelProvider
 from perpatrader.application.runs import RunRepository
 from perpatrader.domain.agents import (
@@ -166,7 +167,12 @@ class AgentPipelineService:
         store: PipelineStore,
         provider: StructuredModelProvider,
         budget_config: PipelineBudgetConfig | None = None,
+        *,
+        alerter: Alerter | None = None,
+        network: str = "PAPER",
     ) -> None:
+        self.alerter = alerter
+        self.network = network
         self.runs = runs
         self.store = store
         self.provider = provider
@@ -392,6 +398,12 @@ class AgentPipelineService:
                     "failure_stage": failure_stage.value,
                     "error_type": type(exc).__name__,
                 },
+            )
+            await notify(
+                self.alerter,
+                AlertKind.PIPELINE_FAILURE,
+                network=self.network,
+                message=(f"run {run_id} failed at {failure_stage.value}: {type(exc).__name__}"),
             )
             raise
 

@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from perpatrader.application.alerts import AlertKind
 from perpatrader.application.execution import (
     ApprovalAction,
     ApprovalCommand,
@@ -134,3 +135,34 @@ async def test_approval_cannot_enlarge_proposal() -> None:
             ApprovalCommand(action=ApprovalAction.APPROVE, notional=Decimal("1001")),
             actor_id="trader",
         )
+
+
+class RecordingAlerter:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.sent: list[tuple[str, str, str]] = []
+        self.fail = fail
+
+    async def send(self, kind: AlertKind, *, network: str, message: str) -> None:
+        if self.fail:
+            raise RuntimeError("webhook down")
+        self.sent.append((kind.value, network, message))
+
+
+@pytest.mark.asyncio
+async def test_gate_rejection_alert_names_the_network() -> None:
+    alerter = RecordingAlerter()
+    service = ApprovalExecutionService(FakeStore(killed=True), alerter=alerter)  # type: ignore[arg-type]
+    await service.decide(uuid4(), ApprovalCommand(action=ApprovalAction.APPROVE), actor_id="trader")
+    assert [(kind, network) for kind, network, _ in alerter.sent] == [("GATE_REJECTION", "PAPER")]
+
+
+@pytest.mark.asyncio
+async def test_alert_channel_outage_never_blocks_the_decision() -> None:
+    service = ApprovalExecutionService(
+        FakeStore(killed=True),  # type: ignore[arg-type]
+        alerter=RecordingAlerter(fail=True),
+    )
+    result = await service.decide(
+        uuid4(), ApprovalCommand(action=ApprovalAction.APPROVE), actor_id="trader"
+    )
+    assert result is not None and result.status == "GATE_REJECTED"
