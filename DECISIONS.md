@@ -82,9 +82,15 @@ Before real-size mainnet unlock: pass paper/testnet failure drills; prove restar
 
 ## Known gaps
 
-Not built: Copilot writes, a mainnet unlock path, a second venue, an admin network-switch screen, a
-separate worker/queue process, gap-repair jobs, a replay harness, path-aware trade outcomes and
-per-agent SSE progress (SSE carries run milestones). `README.md` lists each with its reason and
+Cut deliberately, each listed with its reason in `README.md`: Copilot writes, a mainnet unlock path, a
+second venue and an admin network-switch screen. Two spec items are only partly met:
+
+- **Run streaming (C5)** is milestone-level over SSE; per-agent progress is not emitted, so agent reports
+  appear when the analysis call returns.
+- **Candle gap detection (C1)** is a decision-time coverage check that fails closed to `NO_DECISION`
+  plus an idempotent, rerunnable backfill; there is no historical gap scan, UI list or repair job.
+
+Also not built: a separate worker/queue process, a replay harness and path-aware trade outcomes.
 `ARCHITECTURE.md` opens with a built-versus-planned table. Untrusted text is defended structurally
 (models return schema-valid fields only; sizing, the gate and execution are code) plus a shared prompt
 rule, and covered by an eval case.

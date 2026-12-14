@@ -95,12 +95,16 @@ or order on the account as external, since this desk never trades there.
   trading on mainnet are not built.
 - **No second venue, no admin network-switch screen.** The network is an operator-set environment
   variable.
-- **Free/paid eval numbers** need an OpenRouter key and have not been recorded in this repository yet.
-- **Streaming is milestone-level.** SSE carries durable run events (created, prepared, completed,
-  approval, order); agent reports appear when the analysis call returns, not token by token.
-- **Gap detection is limited.** Feed staleness is detected and shown; historical candle gaps are covered
-  only by a 24-hour coverage readiness check, with no repair jobs. Backfill is idempotent, so a rerun
-  fills holes.
+- **The Run view streams milestones, not each agent live (spec C5).** SSE carries durable run events
+  (created, prepared, completed, approval, order) with `Last-Event-ID` replay. Agent reports and the
+  debate appear when the analysis call returns (about 25 s on the paid model, about 130 s on the free
+  one), not as each agent finishes. Cut because it needs per-agent event emission inside the pipeline;
+  every report is stored and viewable afterwards.
+- **Historical candle gaps are not scanned or repaired (spec C1).** What exists: stale-feed detection
+  shown in the UI, a 24-hour candle coverage readiness check that ends a run as `NO_DECISION` rather
+  than trade on holes, and an idempotent backfill, so rerunning it fills missing candles without
+  duplicates. What is missing: a scan of stored history for holes, a gap list in the UI, and automatic
+  repair jobs. Cut for time; recent gaps are caught where they matter, at decision time.
 - **No worker process, replay harness or path-aware trade scoring.** Everything runs in the API
   process; see the built-versus-planned table at the top of `ARCHITECTURE.md`.
 
