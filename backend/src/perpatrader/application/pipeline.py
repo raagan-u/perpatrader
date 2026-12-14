@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from perpatrader.application.alerts import Alerter, AlertKind, notify
 from perpatrader.application.model_provider import ModelCall, StructuredModelProvider
 from perpatrader.application.runs import RunRepository
+from perpatrader.application.untrusted import with_untrusted_content_policy
 from perpatrader.domain.agents import (
     AgentArtifact,
     AgentRole,
@@ -502,7 +503,7 @@ class AgentPipelineService:
         call = await self.provider.generate(
             output_type,
             stage=role.value,
-            system_prompt=system_prompt,
+            system_prompt=with_untrusted_content_policy(system_prompt),
             input_payload=input_payload,
         )
         budget.record(call)

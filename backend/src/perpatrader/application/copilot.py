@@ -6,6 +6,7 @@ from pydantic import Field
 
 from perpatrader.application.execution import DeskSnapshot
 from perpatrader.application.model_provider import StructuredModelProvider
+from perpatrader.application.untrusted import with_untrusted_content_policy
 from perpatrader.domain.common import DomainModel
 from perpatrader.domain.market import LiveMarketQuote
 from perpatrader.domain.risk import RiskLimits
@@ -107,7 +108,7 @@ class ReadOnlyCopilotService:
         call = await self.provider.generate(
             CopilotModelAnswer,
             stage="COPILOT",
-            system_prompt=(
+            system_prompt=with_untrusted_content_policy(
                 "You are the read-only copilot for a perpetual-futures trading desk. "
                 "Answer only from the supplied server-owned sources. Be concise and precise. "
                 "Never claim to place, cancel, approve, resize, or start anything. Never give a "
