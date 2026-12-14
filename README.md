@@ -83,11 +83,19 @@ docker compose exec api uv run --no-dev python -m perpatrader.cli rearm
 - **Mainnet cannot be unlocked.** The MAINNET profile reads the account and refuses every write, but
   no unlock step exists: no signing key is ever loaded. Operator confirmation and approval-mode
   trading on mainnet are not built.
-- **Order latency p50/p95 and the latency histogram are not implemented.** Run latency and cost are
-  recorded per model call; per-order latency from market message to venue acknowledgement is not.
 - **No second venue, no admin network-switch screen.** The network is an operator-set environment
   variable.
 - **Free/paid eval numbers** need an OpenRouter key and have not been recorded in this repository yet.
+
+## Order latency
+
+Every order sent to the venue stores the newest market observation the risk gate used
+(`market_data_at`) and the milliseconds until the venue acknowledged it (`latency_ms`). The human's
+approval wait is excluded because the gate re-reads the newest mark at approval time. History shows
+p50, p95, the slowest order and a histogram for the active network only; testnet, paper and mainnet
+samples never mix. `GET /api/v1/desk/latency` returns the same report. Percentiles use the nearest-rank
+method. `market_data_at` is when this desk persisted the observation, not the exchange's own
+timestamp, and paper acknowledgements are simulated, so only testnet figures reflect a real venue.
 
 ## Where AI helped, and where it was wrong
 
