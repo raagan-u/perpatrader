@@ -5,7 +5,13 @@ from enum import StrEnum
 from pydantic import AwareDatetime, Field
 
 from perpatrader.domain.common import DomainModel, ensure_utc
-from perpatrader.domain.market import CandleObservation, FundingObservation, PerpContextObservation
+from perpatrader.domain.market import (
+    CandleObservation,
+    FearGreedObservation,
+    FundingObservation,
+    GlobalSentimentObservation,
+    PerpContextObservation,
+)
 
 
 class CrowdingStatus(StrEnum):
@@ -42,6 +48,35 @@ class CandleTrendDirection(StrEnum):
     UP = "UP"
     DOWN = "DOWN"
     FLAT = "FLAT"
+
+
+class SentimentStatus(StrEnum):
+    AVAILABLE = "AVAILABLE"
+    PARTIAL = "PARTIAL"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+class DominanceInterpretation(StrEnum):
+    BTC_LEADERSHIP_STRENGTHENING = "BTC_LEADERSHIP_STRENGTHENING"
+    BTC_LEADERSHIP_WEAKENING = "BTC_LEADERSHIP_WEAKENING"
+    BTC_LEADERSHIP_STABLE = "BTC_LEADERSHIP_STABLE"
+    ALT_PARTICIPATION_WEAKENING = "ALT_PARTICIPATION_WEAKENING"
+    ALT_PARTICIPATION_BROADENING = "ALT_PARTICIPATION_BROADENING"
+    ALT_PARTICIPATION_STABLE = "ALT_PARTICIPATION_STABLE"
+
+
+class SentimentFeature(DomainModel):
+    version: str = "sentiment-context-v1"
+    status: SentimentStatus
+    symbol: str
+    fear_greed_value: int | None = Field(default=None, ge=0, le=100)
+    fear_greed_classification: str | None = None
+    fear_greed_change_1d: int | None = None
+    fear_greed_change_7d: int | None = None
+    btc_dominance: Decimal | None = Field(default=None, ge=0, le=100)
+    btc_dominance_change_24h: Decimal | None = None
+    dominance_interpretation: DominanceInterpretation | None = None
+    source_ids: tuple[str, ...] = ()
 
 
 class VolatilityConfig(DomainModel):
@@ -140,6 +175,67 @@ class CrowdingFeature(DomainModel):
     funding_source_ids: tuple[str, ...] = ()
     current_context_source_id: str
     baseline_context_source_id: str | None = None
+
+
+def calculate_sentiment_feature(
+    *,
+    symbol: str,
+    fear_greed: tuple[FearGreedObservation, ...],
+    global_metrics: GlobalSentimentObservation | None,
+) -> SentimentFeature:
+    """Turn public mood and BTC share into context, never a standalone trade signal."""
+    history = sorted(fear_greed, key=lambda item: item.observed_at, reverse=True)
+    current = history[0] if history else None
+    has_fear = current is not None
+    has_dominance = global_metrics is not None
+    status = (
+        SentimentStatus.AVAILABLE
+        if has_fear and has_dominance
+        else SentimentStatus.PARTIAL
+        if has_fear or has_dominance
+        else SentimentStatus.UNAVAILABLE
+    )
+    change_24h = global_metrics.btc_dominance_change_24h if global_metrics else None
+    fear_change_1d = history[0].value - history[1].value if len(history) >= 2 else None
+    fear_change_7d = history[0].value - history[7].value if len(history) >= 8 else None
+    return SentimentFeature(
+        status=status,
+        symbol=symbol,
+        fear_greed_value=current.value if current else None,
+        fear_greed_classification=current.classification if current else None,
+        fear_greed_change_1d=fear_change_1d,
+        fear_greed_change_7d=fear_change_7d,
+        btc_dominance=global_metrics.btc_dominance if global_metrics else None,
+        btc_dominance_change_24h=change_24h,
+        dominance_interpretation=_dominance_interpretation(symbol, change_24h),
+        source_ids=tuple(item.source_id for item in history)
+        + ((global_metrics.source_id,) if global_metrics else ()),
+    )
+
+
+def _dominance_interpretation(
+    symbol: str, change_24h: Decimal | None
+) -> DominanceInterpretation | None:
+    if change_24h is None:
+        return None
+    is_btc = symbol.upper() == "BTC"
+    if change_24h > 0:
+        return (
+            DominanceInterpretation.BTC_LEADERSHIP_STRENGTHENING
+            if is_btc
+            else DominanceInterpretation.ALT_PARTICIPATION_WEAKENING
+        )
+    if change_24h < 0:
+        return (
+            DominanceInterpretation.BTC_LEADERSHIP_WEAKENING
+            if is_btc
+            else DominanceInterpretation.ALT_PARTICIPATION_BROADENING
+        )
+    return (
+        DominanceInterpretation.BTC_LEADERSHIP_STABLE
+        if is_btc
+        else DominanceInterpretation.ALT_PARTICIPATION_STABLE
+    )
 
 
 def calculate_crowding_score(

@@ -402,13 +402,20 @@ class AgentPipelineService:
         evidence_ids: tuple[str, ...],
         budget: _Budget,
     ) -> ModelCall[AnalystReport]:
+        role_guidance = (
+            "Treat Fear & Greed and BTC dominance as contextual confirmation, not as a "
+            "standalone directional signal. Explain missing or partial sentiment explicitly. "
+            if role is AgentRole.SENTIMENT_ANALYST
+            else ""
+        )
         call = await self._generate(
             AnalystReport,
             role=role,
             system_prompt=(
                 f"You are the {role.value}. Analyze only supplied point-in-time evidence. "
                 "Do not recalculate deterministic features. Support every conclusion from the "
-                "evidence, but keep raw evidence IDs in the evidence_ids field, not the prose."
+                "evidence, but keep raw evidence IDs in the evidence_ids field, not the prose. "
+                f"{role_guidance}"
             ),
             input_payload=payload,
             evidence_ids=evidence_ids,

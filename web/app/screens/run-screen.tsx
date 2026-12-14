@@ -543,6 +543,31 @@ function EvidenceTabPanel({ market, preparation }: { market: MarketCollection | 
         : `${title(trend.status)} · ${trend.completed_bars} complete 1h bars`,
     });
   }
+  if (preparation?.sentiment) {
+    const sentiment = preparation.sentiment;
+    cards.push(
+      {
+        label: "Fear & Greed",
+        status: sentiment.fear_greed_value !== null
+          ? `${sentiment.fear_greed_value} · ${title(sentiment.fear_greed_classification ?? "")}`
+          : "Unavailable",
+        tone: sentiment.fear_greed_value !== null ? "warning" : "neutral",
+        note: sentiment.fear_greed_change_1d !== null
+          ? `1d change ${sentiment.fear_greed_change_1d > 0 ? "+" : ""}${sentiment.fear_greed_change_1d}`
+          : `${title(sentiment.status)} · ${sentiment.version}`,
+      },
+      {
+        label: "BTC dominance",
+        status: sentiment.btc_dominance !== null
+          ? `${Number(sentiment.btc_dominance).toFixed(2)}%`
+          : "Unavailable",
+        tone: "neutral",
+        note: sentiment.dominance_interpretation
+          ? title(sentiment.dominance_interpretation)
+          : `${title(sentiment.status)} · contextual only`,
+      },
+    );
+  }
   if (market) {
     cards.push(
       { label: "Completed candles", status: market.completed_candles.toLocaleString("en-US"), tone: "positive", note: market.has_forming_candle ? "Forming candle labelled separately" : "No forming candle" },

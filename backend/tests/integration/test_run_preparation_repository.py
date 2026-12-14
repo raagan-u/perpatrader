@@ -14,6 +14,8 @@ from perpatrader.domain.features import (
     CrowdingDirection,
     CrowdingFeature,
     CrowdingStatus,
+    SentimentFeature,
+    SentimentStatus,
     VolatilityFeature,
     VolatilityStatus,
 )
@@ -76,6 +78,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
             crowding = _crowding()
             volatility = _volatility()
             trend = _trend()
+            sentiment = _sentiment()
 
             first = await writer.persist(
                 run=run,
@@ -84,6 +87,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
                 crowding=crowding,
                 volatility=volatility,
                 trend=trend,
+                sentiment=sentiment,
                 actor_id="preparation-test",
             )
             second = await writer.persist(
@@ -93,6 +97,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
                 crowding=crowding,
                 volatility=volatility,
                 trend=trend,
+                sentiment=sentiment,
                 actor_id="preparation-test",
             )
 
@@ -100,7 +105,7 @@ async def test_prepare_run_persists_evidence_readiness_and_feature_idempotently(
             assert first.evidence_ids == second.evidence_ids
             assert await _count(session, EvidenceItem, run.id) == 2
             assert await _count(session, ReadinessCheckRecord, run.id) == 1
-            assert await _count(session, RunFeatureRecord, run.id) == 3
+            assert await _count(session, RunFeatureRecord, run.id) == 4
     finally:
         if run_id is not None:
             async with database.session_factory() as cleanup:
@@ -198,4 +203,14 @@ def _trend() -> CandleTrendFeature:
         sma_slow=Decimal("99500"),
         price_vs_sma_slow_pct=Decimal("0.5025"),
         source_ids=("test:candle",),
+    )
+
+
+def _sentiment() -> SentimentFeature:
+    return SentimentFeature(
+        status=SentimentStatus.PARTIAL,
+        symbol="BTC",
+        fear_greed_value=30,
+        fear_greed_classification="Fear",
+        source_ids=("test:fear",),
     )

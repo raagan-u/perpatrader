@@ -9,7 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from perpatrader.application.preparation import RunPreparationSnapshot
 from perpatrader.application.runs import RunSnapshot
 from perpatrader.domain.decisions import AnalysisOutcome, ReadinessReport
-from perpatrader.domain.features import CandleTrendFeature, CrowdingFeature, VolatilityFeature
+from perpatrader.domain.features import (
+    CandleTrendFeature,
+    CrowdingFeature,
+    SentimentFeature,
+    VolatilityFeature,
+)
 from perpatrader.domain.market import PointInTimeMarketData
 from perpatrader.infrastructure.db.models import (
     AnalysisRun,
@@ -36,6 +41,7 @@ class SqlAlchemyRunPreparationWriter:
         crowding: CrowdingFeature | None,
         volatility: VolatilityFeature,
         trend: CandleTrendFeature,
+        sentiment: SentimentFeature,
         actor_id: str,
     ) -> RunPreparationSnapshot:
         """Called by preparation; return the durable snapshot shown by the Run UI."""
@@ -119,6 +125,24 @@ class SqlAlchemyRunPreparationWriter:
             )
         )
 
+        sentiment_statement = insert(RunFeatureRecord).values(
+            id=_stable_id(run.id, "feature", sentiment.version),
+            run_id=run.id,
+            name="sentiment_context",
+            version=sentiment.version,
+            status=sentiment.status.value,
+            value=sentiment.model_dump(mode="json"),
+        )
+        await self.session.execute(
+            sentiment_statement.on_conflict_do_update(
+                constraint="uq_run_features_run_name_version",
+                set_={
+                    "status": sentiment.status.value,
+                    "value": sentiment.model_dump(mode="json"),
+                },
+            )
+        )
+
         if readiness.ready:
             run_record.status = "EVIDENCE_READY"
             run_record.analysis_outcome = None
@@ -136,6 +160,7 @@ class SqlAlchemyRunPreparationWriter:
             "crowding_status": crowding.status.value if crowding else None,
             "volatility_status": volatility.status.value,
             "trend_status": trend.status.value,
+            "sentiment_status": sentiment.status.value,
             "evidence_ids": [str(item.id) for item in evidence],
         }
         self.session.add_all(
@@ -159,6 +184,7 @@ class SqlAlchemyRunPreparationWriter:
             crowding=crowding,
             volatility=volatility,
             trend=trend,
+            sentiment=sentiment,
             evidence_ids=tuple(item.id for item in evidence),
         )
 
@@ -259,6 +285,36 @@ def _evidence_records(
                 ingested_at=book_item.ingested_at,
                 is_stale=book_item.source_id in failed_sources,
                 payload=book_item.model_dump(mode="json"),
+            )
+        )
+    if market.fear_greed:
+        latest_fear = market.fear_greed[0]
+        records.append(
+            _record(
+                run_id,
+                kind="FEAR_GREED",
+                source_id=latest_fear.source_id,
+                event_time=latest_fear.observed_at,
+                available_at=latest_fear.available_at,
+                ingested_at=latest_fear.ingested_at,
+                is_stale=latest_fear.source_id in failed_sources,
+                payload={
+                    "history": [item.model_dump(mode="json") for item in market.fear_greed]
+                },
+            )
+        )
+    if market.global_sentiment is not None:
+        global_item = market.global_sentiment
+        records.append(
+            _record(
+                run_id,
+                kind="GLOBAL_SENTIMENT",
+                source_id=global_item.source_id,
+                event_time=global_item.observed_at,
+                available_at=global_item.available_at,
+                ingested_at=global_item.ingested_at,
+                is_stale=global_item.source_id in failed_sources,
+                payload=global_item.model_dump(mode="json"),
             )
         )
     return tuple(records)

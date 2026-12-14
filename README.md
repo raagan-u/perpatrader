@@ -75,6 +75,13 @@ accepted update with its actual availability time, uses a bounded queue, marks s
 reconnects with exponential backoff before resubscribing. Completed candles and forming-candle
 revisions remain separate.
 
+The same collection request concurrently loads CoinMarketCap's keyless public Fear & Greed history
+and BTC-dominance metrics. These observations are optional: an outage produces an explicit readiness
+warning without blocking Hyperliquid evidence. Preparation computes 1-day/7-day mood changes and a
+symbol-aware dominance interpretation in code, persists them with the run, and supplies them to the
+Sentiment Analyst as context rather than a standalone trade signal. Set `SENTIMENT_ENABLED=false`
+for offline runs; `CMC_PUBLIC_API_URL` and `CMC_TIMEOUT_SECONDS` configure the adapter.
+
 ```bash
 curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
   http://localhost:8000/api/v1/market/BTC/collect
@@ -107,7 +114,9 @@ curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
   "http://localhost:8000/api/v1/runs/$RUN_ID/analyze"
 ```
 
-Preparation only selects records with `available_at <= as_of`. It persists the evidence references, every readiness check and `crowding_score_v1`; missing or stale critical evidence closes the run as `NO_DECISION` before any model is called.
+Preparation only selects records with `available_at <= as_of`. It persists the evidence references,
+every readiness check, deterministic market features, and `sentiment-context-v1`; missing or stale
+critical evidence closes the run as `NO_DECISION` before any model is called.
 
 Without `OPENROUTER_API_KEY`, analysis uses a visibly labelled deterministic demo provider so the
 workflow remains reviewable offline. Set the key and `OPENROUTER_MODEL` to use strict JSON-schema

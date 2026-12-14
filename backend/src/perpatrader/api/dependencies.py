@@ -42,6 +42,7 @@ def get_market_evidence_service(
     return CollectMarketEvidenceService(
         request.app.state.market_source,
         SqlAlchemyMarketDataRepository(session),
+        request.app.state.sentiment_source,
     )
 
 

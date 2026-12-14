@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from perpatrader.domain.market import (
     BookLevel,
     CandleObservation,
+    FearGreedObservation,
     FundingObservation,
+    GlobalSentimentObservation,
     LiveMarketQuote,
     LiveMarketUpdate,
     MarketEvidenceBatch,
@@ -22,6 +24,7 @@ from perpatrader.infrastructure.db.models import (
     MarketCandle,
     OrderBookSnapshot,
     PerpMarketSnapshot,
+    SentimentObservationRecord,
 )
 
 
@@ -95,6 +98,37 @@ class SqlAlchemyMarketDataRepository:
         await self.session.execute(
             book_statement.on_conflict_do_nothing(index_elements=["source_id"])
         )
+        if batch.sentiment is not None:
+            sentiment_values = [
+                {
+                    "source_id": item.source_id,
+                    "source": batch.sentiment.source,
+                    "kind": "FEAR_GREED",
+                    "observed_at": item.observed_at,
+                    "available_at": item.available_at,
+                    "ingested_at": item.ingested_at,
+                    "payload": item.model_dump(mode="json"),
+                }
+                for item in batch.sentiment.fear_greed
+            ]
+            if batch.sentiment.global_metrics is not None:
+                item = batch.sentiment.global_metrics
+                sentiment_values.append(
+                    {
+                        "source_id": item.source_id,
+                        "source": batch.sentiment.source,
+                        "kind": "GLOBAL_METRICS",
+                        "observed_at": item.observed_at,
+                        "available_at": item.available_at,
+                        "ingested_at": item.ingested_at,
+                        "payload": item.model_dump(mode="json"),
+                    }
+                )
+            if sentiment_values:
+                sentiment_statement = insert(SentimentObservationRecord).values(sentiment_values)
+                await self.session.execute(
+                    sentiment_statement.on_conflict_do_nothing(index_elements=["source_id"])
+                )
         await self.session.commit()
 
     async def store_live(self, update: LiveMarketUpdate) -> None:
@@ -300,6 +334,27 @@ class SqlAlchemyMarketDataRepository:
             key=lambda item: abs(item.observed_at - baseline_target),
             default=None,
         )
+        fear_greed_rows = (
+            await self.session.scalars(
+                select(SentimentObservationRecord)
+                .where(
+                    SentimentObservationRecord.kind == "FEAR_GREED",
+                    SentimentObservationRecord.available_at <= as_of,
+                    SentimentObservationRecord.observed_at >= as_of - timedelta(days=8),
+                )
+                .order_by(SentimentObservationRecord.observed_at.desc())
+                .limit(8)
+            )
+        ).all()
+        global_sentiment_row = await self.session.scalar(
+            select(SentimentObservationRecord)
+            .where(
+                SentimentObservationRecord.kind == "GLOBAL_METRICS",
+                SentimentObservationRecord.available_at <= as_of,
+            )
+            .order_by(SentimentObservationRecord.available_at.desc())
+            .limit(1)
+        )
         return PointInTimeMarketData(
             source="HYPERLIQUID",
             network=network,
@@ -313,6 +368,14 @@ class SqlAlchemyMarketDataRepository:
             context=_context_observation(context) if context is not None else None,
             oi_baseline=_context_observation(baseline) if baseline is not None else None,
             order_book=_book_observation(book) if book is not None else None,
+            fear_greed=tuple(
+                FearGreedObservation.model_validate(item.payload) for item in fear_greed_rows
+            ),
+            global_sentiment=(
+                GlobalSentimentObservation.model_validate(global_sentiment_row.payload)
+                if global_sentiment_row is not None
+                else None
+            ),
         )
 
 

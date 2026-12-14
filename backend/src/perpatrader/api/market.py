@@ -33,6 +33,9 @@ class MarketCollectionResponse(DomainModel):
     open_interest: Decimal
     best_bid: Decimal | None
     best_ask: Decimal | None
+    sentiment_available: bool
+    fear_greed_value: int | None
+    btc_dominance: Decimal | None
 
 
 MarketServiceDependency = Annotated[
@@ -94,6 +97,15 @@ async def collect_market_evidence(
     batch = await service.collect(symbol)
     best_bid = batch.order_book.bids[0].price if batch.order_book.bids else None
     best_ask = batch.order_book.asks[0].price if batch.order_book.asks else None
+    sentiment = batch.sentiment
+    fear_greed_value = (
+        sentiment.fear_greed[0].value if sentiment is not None and sentiment.fear_greed else None
+    )
+    btc_dominance = (
+        sentiment.global_metrics.btc_dominance
+        if sentiment is not None and sentiment.global_metrics is not None
+        else None
+    )
     return MarketCollectionResponse(
         source=batch.source,
         network=batch.network,
@@ -108,4 +120,7 @@ async def collect_market_evidence(
         open_interest=batch.context.open_interest,
         best_bid=best_bid,
         best_ask=best_ask,
+        sentiment_available=sentiment is not None,
+        fear_greed_value=fear_greed_value,
+        btc_dominance=btc_dominance,
     )
