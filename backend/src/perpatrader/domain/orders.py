@@ -56,6 +56,21 @@ class OrderIntent(DomainModel):
         return self
 
 
+EXIT_CROSS_BPS = Decimal(30)  # inside the gate's 50 bps price band
+
+
+def marketable_exit_price(
+    side: Side, mark: Decimal, cross_bps: Decimal = EXIT_CROSS_BPS
+) -> Decimal:
+    """Limit that crosses the spread so a reduce-only IOC can actually match the book.
+
+    An IOC priced exactly at the mark rests nowhere and is rejected by the venue with
+    "could not immediately match"; a BUY must be priced above the mark and a SELL below it.
+    """
+    factor = Decimal(1) + cross_bps / Decimal(10_000) * (1 if side is Side.BUY else -1)
+    return mark * factor
+
+
 class OrderState(StrEnum):
     INTENT = "INTENT"
     CHECKED = "CHECKED"

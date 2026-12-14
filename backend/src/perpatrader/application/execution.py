@@ -9,7 +9,13 @@ from pydantic import Field
 
 from perpatrader.application.alerts import Alerter, AlertKind, notify
 from perpatrader.domain.common import DomainModel
-from perpatrader.domain.orders import OrderIntent, OrderType, Side, TimeInForce
+from perpatrader.domain.orders import (
+    OrderIntent,
+    OrderType,
+    Side,
+    TimeInForce,
+    marketable_exit_price,
+)
 from perpatrader.domain.risk import GateDecision, Network, RiskContext, RiskGate, RiskLimits
 from perpatrader.observability import log_event
 
@@ -326,15 +332,16 @@ class ApprovalExecutionService:
         is_long = candidate.side == "LONG"
         side = Side.SELL if is_long else Side.BUY
         mark = candidate.mark_price
+        limit_price = marketable_exit_price(side, mark)
         intent = OrderIntent(
             intent_id=uuid4(),
             revision=1,
             created_at=datetime.now(UTC),
             symbol=candidate.symbol,
             side=side,
-            notional=close_quantity * mark,
+            notional=close_quantity * limit_price,  # keeps notional / limit == close_quantity
             order_type=OrderType.LIMIT,
-            limit_price=mark,
+            limit_price=limit_price,
             leverage=candidate.leverage,
             stop_loss=mark * (Decimal("1.02") if side is Side.SELL else Decimal("0.98")),
             take_profit=mark * (Decimal("0.98") if side is Side.SELL else Decimal("1.02")),

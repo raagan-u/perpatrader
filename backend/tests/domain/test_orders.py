@@ -123,3 +123,16 @@ def test_client_order_id_is_stable_for_retries_and_scoped_by_network() -> None:
     assert first == retry
     assert first != mainnet
     assert len(first) <= 64
+
+
+def test_exit_limits_cross_the_spread_inside_the_gate_price_band() -> None:
+    from decimal import Decimal
+
+    from perpatrader.domain.orders import Side, marketable_exit_price
+
+    mark = Decimal("50000")
+    assert marketable_exit_price(Side.BUY, mark) == Decimal("50150")  # above the ask
+    assert marketable_exit_price(Side.SELL, mark) == Decimal("49850")  # below the bid
+    for side in (Side.BUY, Side.SELL):
+        deviation_bps = abs(marketable_exit_price(side, mark) - mark) / mark * 10_000
+        assert deviation_bps <= 50

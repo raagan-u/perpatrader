@@ -906,18 +906,19 @@ def positions_from_account_state(state: dict[str, Any]) -> tuple[DeskPosition, .
 
 
 def _flatten_intent(candidate: ReductionCandidate) -> OrderIntent:
-    from perpatrader.domain.orders import OrderType, TimeInForce
+    from perpatrader.domain.orders import OrderType, TimeInForce, marketable_exit_price
 
     side = Side.SELL if candidate.side == "LONG" else Side.BUY
+    limit_price = marketable_exit_price(side, candidate.mark_price)
     return OrderIntent(
         intent_id=uuid4(),
         revision=1,
         created_at=datetime.now(UTC),
         symbol=candidate.symbol,
         side=side,
-        notional=candidate.quantity * candidate.mark_price,
+        notional=candidate.quantity * limit_price,
         order_type=OrderType.LIMIT,
-        limit_price=candidate.mark_price,
+        limit_price=limit_price,
         leverage=candidate.leverage,
         stop_loss=candidate.mark_price
         * (Decimal("1.02") if side is Side.SELL else Decimal("0.98")),
