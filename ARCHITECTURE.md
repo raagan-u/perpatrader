@@ -1,5 +1,22 @@
 # Multi-Agent Perp Trading Desk Architecture
 
+## Implementation status (read first)
+
+This document is the design contract. Where the code is narrower, this table says so; the README and
+`DECISIONS.md` describe what runs today.
+
+| Area | Built | Designed here, not built |
+| --- | --- | --- |
+| Processes | `db`, `api`, `web`. The API process also hosts orchestration, execution, reconciliation, alert dispatch and the live market-feed task | separate `worker` and `collector` processes; `jobs` / `outbox_events` tables and a `SKIP LOCKED` queue |
+| Backfill | 30 days of candles and funding over REST; idempotent upserts on unique source ids, so rerunning resumes without duplicates | `backfill_jobs` cursors and `data_gaps` repair jobs (only a 24h candle-coverage readiness check exists) |
+| Streaming | SSE of durable run milestones with `Last-Event-ID` replay; WebSocket for venue data | per-agent and token-level progress |
+| Scoring | `signal_outcome_v1`: every `LONG` / `SHORT` / `NO_TRADE` scored 24h later from stored marks, net of assumed fees, slippage and funding; summarised for the Portfolio Manager | `trade_outcome_v1` path-aware scoring of filled positions; `PAPER_REPLAY` clock and the replay harness |
+| Execution | paper and Hyperliquid testnet with the persisted order state machine, client order ids, venue-hosted stops, reconciliation (including unknown submissions); read-only mainnet | mainnet unlock and operator confirmation; second venue |
+| Control | kill switch (UI, API, CLI) with optional flatten; approval mode by default and operator-set auto mode (never on mainnet) | re-arm with fresh authentication and a recorded reason; `CANCEL_ONLY` / `CANCEL_AND_FLATTEN` modes; `PROTECTION_RECOVERY` as a distinct state (a failed protection kills and flattens instead) |
+| Reconciliation | local orders against venue orders, fills and positions; differences reported | `MATCH` / `LOCAL_MISSING` / `VENUE_MISSING` / `FIELD_MISMATCH` classification codes |
+| Access | single bearer token with capability checks on every route; audit events | viewer / trader / admin roles |
+| Operations | Discord alerts, per-order latency (p50/p95, histogram), structured logs, 19-case eval suite | |
+
 ## 1. Purpose and scope
 
 This document defines the implementation architecture for the six required capabilities. The desk analyses and trades BTC, ETH and SOL on Hyperliquid through paper, testnet and locked-mainnet execution profiles. It prioritizes reproducibility, point-in-time correctness, deterministic risk enforcement and recoverable execution over trading sophistication.

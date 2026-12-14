@@ -6,7 +6,7 @@ This file records the non-obvious choices and trade-offs. Implementation detail 
 
 - **Decision integrity:** distinguish `NO_TRADE` from `NO_DECISION`; unavailable data must not masquerade as market judgment.
 - **Product perspective:** design around trader, viewer and risk-admin incentives rather than exposing backend features directly.
-- **Validate before building:** table-test normal, adverse and failure cases through the full architecture, then replay them through the paper venue.
+- **Validate before building:** table-test normal, adverse and failure cases through the full architecture. A replay harness over past timestamps is designed in `ARCHITECTURE.md` but not built.
 - **Reproducible history, live awareness:** calculate stable indicators from completed candles while preserving the forming candle and live market state as point-in-time tactical context.
 - **Safety principle:** agent reasoning may propose; typed contracts, deterministic code and human authority control money.
 
@@ -19,12 +19,12 @@ flowchart LR
     PIPE --> PM[Risk reviewers + Portfolio Manager]
     PM --> GATE[Deterministic gate + approval]
     GATE --> VENUE[Paper / testnet / locked mainnet]
-    DB --> API[FastAPI + workers]
+    DB --> API[FastAPI]
     API --> WEB[Next.js desk + SSE]
     VENUE --> DB
 ```
 
-The implementation is a modular monolith: Next.js/TypeScript, FastAPI/Python and PostgreSQL. PostgreSQL also provides durable jobs and an event outbox, avoiding Redis. OpenRouter profiles pin free and paid models. Paper, testnet and mainnet share one venue interface; paper plus a free model is the keyless default.
+The implementation is a modular monolith: Next.js/TypeScript, FastAPI/Python and PostgreSQL. PostgreSQL is the only datastore (no Redis); run events are rows replayed to the browser over SSE. OpenRouter profiles pin free and paid models. Paper, testnet and mainnet share one venue interface; paper plus a free model is the keyless default.
 
 ## 1. Four analysis outcomes
 
@@ -36,11 +36,11 @@ Analysis outcome, proposal disposition and execution state remain separate. A va
 
 The UI is a decision cockpit, not a profit promise. Traders see net opportunity, risk, evidence and execution; viewers see only consented, delayed and non-proprietary results; risk admins manage limits, networks, suspensions, halts and recovery. Admin capability alone cannot originate discretionary trades, withdraw funds, increase positions, bypass the gate or rewrite history.
 
-One authenticated account is enough for the submission, but every write requires server-side capability checks, CSRF protection and audit. Future viewer/trader/admin roles reuse those capabilities. `NO_DECISION` shows the broken dependency and retry path; `NO_TRADE` shows the market rationale. Network, model profile, feed health and kill state remain visible everywhere.
+One authenticated account is enough for the submission, but every write requires a server-side capability check and is audited. Auth is a bearer token in the `Authorization` header rather than a cookie, so there is no ambient credential for cross-site requests to ride on. Future viewer/trader/admin roles reuse those capabilities. `NO_DECISION` shows the broken dependency and retry path; `NO_TRADE` shows the market rationale. Network, model profile, feed health and kill state remain visible everywhere.
 
 ## 3. Architecture validation and simulation
 
-Before implementation, representative cases trace evidence, agents, sizing, approval, gate, execution and recovery. Cases include clean trends, crowded funding/OI, conflicting agents, stale data, concurrent exposure, ambiguous submission, missing protection and kill-switch races. A complete replay fixture should produce no unexpected `NO_DECISION`; degraded fixtures must produce the exact reason. Simulation is always labelled and is not evidence of profitability.
+Before implementation, representative cases trace evidence, agents, sizing, approval, gate, execution and recovery. Cases include clean trends, crowded funding/OI, conflicting agents, stale data, concurrent exposure, ambiguous submission, missing protection and kill-switch races. Simulation is always labelled and is not evidence of profitability.
 
 ## 4. Hybrid live-candle model
 
@@ -64,13 +64,13 @@ score = round(100 * funding_component * oi_component)
 
 Mid-rank handles funding ties; base-asset OI prevents price moves from appearing as participation. Scores `60–79` and `>=80` cap same-crowded-direction size at 75% and 50%. These are transparent, versioned baselines to evaluate, not claims of an optimal strategy.
 
-Sizing uses a 24-hour thesis, ATR(14) on completed one-hour candles, a configurable 1.5× ATR stop with spread/cost floors, a 2R target and a 0.5% equity loss budget including fees, slippage and adverse funding. Fixed-horizon signal quality is stored separately from path-aware actual trade outcome.
+Sizing uses a 24-hour thesis, ATR(14) on completed one-hour candles, a configurable 1.5× ATR stop with spread/cost floors, a 2R target and a 0.5% equity loss budget including fees, slippage and adverse funding. Fixed-horizon signal quality (`signal_outcome_v1`: 24h from stored marks, net of assumed fees, slippage and funding) is stored per decision and summarised for the Portfolio Manager; path-aware trade outcomes are not built.
 
 ## Execution and security trade-offs
 
 Projected exposure includes positions, working orders, unknown submissions and transactional reservations. Orders persist `SUBMITTING`, `SUBMIT_UNKNOWN` and `CANCEL_REQUESTED`; ambiguous submissions reconcile client ID, fills, orders and position delta before reuse. Stops are venue-hosted reduce-only triggers recalculated from actual fills. Failed protection blocks exposure and triggers bounded reduce-only flattening.
 
-The kill switch blocks exposure and cancels increase orders immediately. Reduce-only protection remains during flattening and residual orders are cancelled after flat; this intentionally favors continuous protection over blindly cancelling the last stop. Daily-loss breach halts new exposure until recorded admin review.
+The kill switch blocks exposure and cancels increase orders immediately. Reduce-only protection remains during flattening and residual orders are cancelled after flat; this intentionally favors continuous protection over blindly cancelling the last stop. The gate rejects new exposure while the day's realized loss is at or beyond the limit (paper ledger, or venue fills on testnet); there is no admin-review step.
 
 The submission uses one desk-owned testnet account with a trade-only Hyperliquid agent wallet; no deposit, withdrawal or transfer API exists. Main and agent secrets never enter browser, database, logs or prompts. Per-user wallets, Nitro Enclaves, threshold signing and crypto agility are future hardening, not take-home implementation.
 
@@ -82,9 +82,13 @@ Before real-size mainnet unlock: pass paper/testnet failure drills; prove restar
 
 ## Known gaps
 
-Copilot writes, a mainnet unlock path, a second venue and an
-admin network-switch screen are not built; `README.md` lists each with its reason. Untrusted text is
-defended structurally (models return schema-valid fields only; sizing, the gate and execution are
-code) plus a shared prompt rule, and covered by an eval case.
+Not built: Copilot writes, a mainnet unlock path, a second venue, an admin network-switch screen, a
+separate worker/queue process, gap-repair jobs, a replay harness, path-aware trade outcomes and
+per-agent SSE progress (SSE carries run milestones). `README.md` lists each with its reason and
+`ARCHITECTURE.md` opens with a built-versus-planned table. Untrusted text is defended structurally
+(models return schema-valid fields only; sizing, the gate and execution are code) plus a shared prompt
+rule, and covered by an eval case.
 
-The MAINNET profile reads an account by public address and loads no signing key, so trading there is structurally impossible rather than flag-guarded; unlock needs a deliberate key-loading design that is out of scope.
+The MAINNET profile reads an account by public address and loads no signing key, so trading there is
+structurally impossible rather than flag-guarded; unlock needs a deliberate key-loading design that is
+out of scope.
