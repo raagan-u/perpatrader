@@ -10,6 +10,7 @@ import { ApiError, apiJson, followRunEvents, loadRunEvents } from "./lib/api";
 import { money } from "./lib/format";
 import type {
   Approval,
+  CopilotAnswer,
   Desk,
   LiveFeedStatus,
   LiveMarketQuote,
@@ -450,13 +451,11 @@ export function TradingDesk() {
         )}
         {tab === "copilot" && (
           <CopilotScreen
-            desk={desk}
-            runs={runs}
-            busy={busy}
             onNavigate={navigate}
-            onStartAnalysis={(symbol) => { setSelectedSymbol(symbol); navigate("run"); }}
-            onKill={() => setKillDialogOpen(true)}
-            onConfirmReduce={(symbol, fraction) => void reducePosition({ symbol, fraction })}
+            onAsk={(question) => request<CopilotAnswer>("/api/v1/copilot/query", {
+              method: "POST",
+              body: JSON.stringify({ question }),
+            })}
           />
         )}
         {tab === "states" && <StatesScreen />}

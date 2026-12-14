@@ -231,6 +231,46 @@ class DemoStructuredProvider:
     def _output(stage: str, payload: dict[str, object]) -> dict[str, object]:
         evidence_ids = cast(list[str], payload.get("evidence_ids", []))
         direction = str(payload.get("direction", "LONG"))
+        if stage == "COPILOT":
+            sources = cast(dict[str, dict[str, object]], payload.get("sources", {}))
+            question = str(payload.get("question", "")).lower()
+            if "order" in question:
+                source_ids = ["desk:orders"]
+                answer = "Open-order details are available in the cited desk snapshot."
+            elif any(word in question for word in ("position", "exposure", "funding")):
+                source_ids = ["desk:positions", "desk:account"]
+                answer = (
+                    "Position, exposure, and account details are available in the cited desk "
+                    "snapshots."
+                )
+            elif any(word in question for word in ("fresh", "stale", "feed", "market")):
+                source_ids = ["market:feed"]
+                answer = (
+                    "Live feed health and the latest available market observations are cited below."
+                )
+                source_ids.extend(
+                    key for key in sources if key.startswith("market:") and key != "market:feed"
+                )
+            elif any(word in question for word in ("risk", "limit")):
+                source_ids = ["risk:limits"]
+                answer = (
+                    "The deterministic desk limits are available in the cited risk configuration."
+                )
+            else:
+                run_ids = [key for key in sources if key.startswith("run:")]
+                source_ids = run_ids[:1]
+                answer = (
+                    "The latest persisted run is cited below. Configure an OpenRouter key for a "
+                    "natural-language synthesis of its decision."
+                )
+            return {
+                "answer": answer,
+                "citation_ids": [key for key in source_ids[:8] if key in sources],
+                "limitations": [
+                    "Deterministic demo mode summarizes source availability; it does not "
+                    "interpret it."
+                ],
+            }
         if stage.endswith("ANALYST"):
             role = stage
             stance = 35 if direction == "LONG" else -35

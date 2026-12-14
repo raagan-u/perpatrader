@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from perpatrader.application.copilot import ReadOnlyCopilotService
 from perpatrader.application.execution import ApprovalExecutionService
 from perpatrader.application.market_data import CollectMarketEvidenceService
 from perpatrader.application.pipeline import AgentPipelineService, PipelineBudgetConfig
@@ -15,6 +16,7 @@ from perpatrader.infrastructure.account_capacity import (
     HyperliquidSizingAccountCapacitySource,
     PaperSizingAccountCapacitySource,
 )
+from perpatrader.infrastructure.db.copilot_repository import SqlAlchemyCopilotContextReader
 from perpatrader.infrastructure.db.execution_repository import SqlAlchemyExecutionStore
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.db.pipeline_repository import SqlAlchemyPipelineStore
@@ -33,6 +35,15 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 def get_run_service(session: Annotated[AsyncSession, Depends(get_session)]) -> RunService:
     return RunService(SqlAlchemyRunRepository(session))
+
+
+def get_copilot_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ReadOnlyCopilotService:
+    return ReadOnlyCopilotService(
+        SqlAlchemyCopilotContextReader(session), request.app.state.model_provider
+    )
 
 
 def get_market_evidence_service(

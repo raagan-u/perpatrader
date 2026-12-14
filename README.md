@@ -129,6 +129,21 @@ model explicitly supports reasoning effort. Repetitive provenance arrays remain 
 but are omitted from model prompts. A successful provider response with empty content gets one
 bounded retry and then fails as a clear upstream error rather than leaking a validation exception.
 
+The Copilot is independently read-only. `POST /api/v1/copilot/query` accepts an authenticated
+question, assembles a bounded snapshot of the account, positions, orders, recent fills, live-feed
+health, latest BTC/ETH/SOL quotes, active risk limits, and the ten newest persisted decisions, then
+makes one structured model call. Returned source IDs are resolved against server-owned citations;
+unknown citations are removed. The route exposes no tools for runs, approvals, orders, or controls.
+Without an OpenRouter key, the deterministic provider reports source availability instead of
+pretending to provide a model interpretation.
+
+```bash
+curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"question":"Why did the latest BTC run not trade?"}' \
+  http://localhost:8000/api/v1/copilot/query
+```
+
 The research path runs three analysts concurrently, opposing Bull/Bear cases, a Judge, a
 code-generated typed intent, two opposing risk reviews and a Portfolio Manager. The Trader's size is
 not chosen by a model: completed 15-minute candles produce ATR(14) plus deterministic 1h/4h/24h
