@@ -5,7 +5,7 @@ This file records the non-obvious choices and trade-offs. Implementation detail 
 ## Decision priorities
 
 - **Decision integrity:** distinguish `NO_TRADE` from `NO_DECISION`; unavailable data must not masquerade as market judgment.
-- **Product perspective:** design around trader, viewer and risk-admin incentives rather than exposing backend features directly.
+- **Product perspective:** design around trader, viewer and risk-admin incentives rather than exposing backend features directly (one trader account is built; viewer and admin are the design target).
 - **Validate before building:** table-test normal, adverse and failure cases through the full architecture. A replay harness over past timestamps is designed in `ARCHITECTURE.md` but not built.
 - **Reproducible history, live awareness:** calculate stable indicators from completed candles while preserving the forming candle and live market state as point-in-time tactical context.
 - **Safety principle:** agent reasoning may propose; typed contracts, deterministic code and human authority control money.
@@ -24,7 +24,7 @@ flowchart LR
     VENUE --> DB
 ```
 
-The implementation is a modular monolith: Next.js/TypeScript, FastAPI/Python and PostgreSQL. PostgreSQL is the only datastore (no Redis); run events are rows replayed to the browser over SSE. OpenRouter profiles pin free and paid models. Paper, testnet and mainnet share one venue interface; paper plus a free model is the keyless default.
+The implementation is a modular monolith: Next.js/TypeScript, FastAPI/Python and PostgreSQL. PostgreSQL is the only datastore (no Redis); run events are rows replayed to the browser over SSE. OpenRouter profiles pin free and paid models. Paper, testnet and mainnet share one venue interface; paper plus the labelled deterministic demo provider is the keyless default; the free-model profile needs only a free OpenRouter key, never a paid one.
 
 ## 1. Four analysis outcomes
 
@@ -62,13 +62,13 @@ oi_component = clamp(base_asset_oi_change_24h / 0.10, 0, 1)
 score = round(100 * funding_component * oi_component)
 ```
 
-Mid-rank handles funding ties; base-asset OI prevents price moves from appearing as participation. Scores `60–79` and `>=80` cap same-crowded-direction size at 75% and 50%. These are transparent, versioned baselines to evaluate, not claims of an optimal strategy.
+Mid-rank handles funding ties; base-asset OI prevents price moves from appearing as participation. The score is stored with every run and given to every agent, and at `>=60` it sets the deterministic bias to the contrarian direction. The designed 75% / 50% size caps for trading the crowded side are not implemented. These are transparent, versioned baselines to evaluate, not claims of an optimal strategy.
 
 Sizing uses a 24-hour thesis, ATR(14) on completed one-hour candles, a configurable 1.5× ATR stop with spread/cost floors, a 2R target and a 0.5% equity loss budget including fees, slippage and adverse funding. Fixed-horizon signal quality (`signal_outcome_v1`: 24h from stored marks, net of assumed fees, slippage and funding) is stored per decision and summarised for the Portfolio Manager; path-aware trade outcomes are not built.
 
 ## Execution and security trade-offs
 
-Projected exposure includes positions, working orders, unknown submissions and transactional reservations. Orders persist `SUBMITTING`, `SUBMIT_UNKNOWN` and `CANCEL_REQUESTED`; ambiguous submissions reconcile client ID, fills, orders and position delta before reuse. Stops are venue-hosted reduce-only triggers recalculated from actual fills. Failed protection blocks exposure and triggers bounded reduce-only flattening.
+Projected exposure is open positions plus the proposed order; working orders and unknown submissions are not yet reserved against the limits (the designed transactional reservations are not built). Orders persist `SUBMITTING`, `SUBMIT_UNKNOWN` and `CANCEL_REQUESTED`; ambiguous submissions reconcile client ID, fills, orders and position delta before reuse. Stops are venue-hosted reduce-only triggers recalculated from actual fills. Failed protection blocks exposure and triggers bounded reduce-only flattening.
 
 The kill switch blocks exposure and cancels increase orders immediately. Reduce-only protection remains during flattening and residual orders are cancelled after flat; this intentionally favors continuous protection over blindly cancelling the last stop. The gate rejects new exposure while the day's realized loss is at or beyond the limit (paper ledger, or venue fills on testnet); there is no admin-review step.
 
