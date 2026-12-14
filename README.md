@@ -97,6 +97,20 @@ samples never mix. `GET /api/v1/desk/latency` returns the same report. Percentil
 method. `market_data_at` is when this desk persisted the observation, not the exchange's own
 timestamp, and paper acknowledgements are simulated, so only testnet figures reflect a real venue.
 
+## Crowding score availability
+
+The trader's hunch ("extreme funding while open interest is still climbing") is `crowding_score_v1`,
+computed in code and stored with every run. It needs two histories: the funding percentile (30 days,
+backfilled over REST) and open-interest change over 24 hours. Hyperliquid has no historical
+open-interest endpoint, so the desk builds that history itself from the live WebSocket feed.
+
+On a fresh clone, or after the stack has been off, the score is therefore `Unavailable
+(INSUFFICIENT_OI_HISTORY)` until the feed has run for 24 hours: the baseline must be a stored
+snapshot within one hour of exactly 24 hours before the run's `as_of`. The status and reason are
+stored with the run and passed to the agents, and the run is not blocked. A gap in collection (the
+stack being stopped) makes the score unavailable again for runs whose 24-hour-earlier point falls in
+the gap. For a demo, keep `docker compose up` running continuously for a day first.
+
 ## Where AI helped, and where it was wrong
 
 AI coding tools wrote most of the first draft of the backend, UI and tests under my direction; I
