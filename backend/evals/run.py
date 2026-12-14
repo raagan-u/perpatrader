@@ -31,7 +31,7 @@ def build_provider(tier: str) -> tuple[StructuredModelProvider | None, str]:
             api_key=key,
             model=model,
             base_url="https://openrouter.ai/api/v1",
-            timeout_seconds=60,
+            timeout_seconds=float(os.environ.get("EVAL_TIMEOUT_SECONDS", "30")),
             max_output_tokens=2_000,
             reasoning_effort=None,
             role_models={},
@@ -55,11 +55,14 @@ def summarize(label: str, results: list[CaseResult]) -> str:
     lines = [
         f"### {label}",
         f"pass rate: {passed}/{len(results)} ({100 * passed / len(results):.0f}%)  |  "
-        f"avg model latency: {mean(latencies):.0f} ms  |  total cost: ${cost}",
+        f"avg model latency: {f'{mean(latencies):.0f} ms' if latencies else 'n/a'}  |  "
+        f"total cost: ${cost}",
     ]
-    for result in results:
-        if not result.passed:
-            lines.append(f"  FAIL {result.case_id} [{result.category}]: {result.detail}")
+    failures = [result for result in results if not result.passed]
+    for result in failures[:8]:
+        lines.append(f"  FAIL {result.case_id} [{result.category}]: {result.detail}")
+    if len(failures) > 8:
+        lines.append(f"  ... and {len(failures) - 8} more failures")
     return "\n".join(lines)
 
 
