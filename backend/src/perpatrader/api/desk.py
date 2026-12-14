@@ -2,9 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from perpatrader.api.auth import Capability, Principal, require_capability
-from perpatrader.api.dependencies import get_execution_service
+from perpatrader.api.dependencies import get_execution_service, get_session
 from perpatrader.application.execution import (
     ApprovalExecutionService,
     DeskSnapshot,
@@ -12,6 +13,8 @@ from perpatrader.application.execution import (
     ReducePositionCommand,
     ReductionResult,
 )
+from perpatrader.domain.latency import LatencyReport
+from perpatrader.infrastructure.db.latency_repository import SqlAlchemyLatencyReader
 
 router = APIRouter(prefix="/api/v1/desk", tags=["desk"])
 ReadPrincipal = Annotated[Principal, Depends(require_capability(Capability.RUNS_READ))]
@@ -76,3 +79,14 @@ async def reconcile_paper_desk(
 ) -> ReconciliationResult:
     """Compare durable execution state with the active PAPER or TESTNET venue."""
     return await service.store.reconcile(principal.actor_id)
+
+
+@router.get("/latency", response_model=LatencyReport)
+async def order_latency(
+    _principal: ReadPrincipal,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> LatencyReport:
+    """Report p50/p95 and a histogram of order latency for the active network only."""
+    network = request.app.state.settings.execution_network
+    return await SqlAlchemyLatencyReader(session).report(network)

@@ -214,6 +214,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
                 fill_id=None,
                 message="TESTNET submission is ambiguous; reconciliation will resolve the cloid.",
             )
+        self._record_latency(order, candidate.market_available_at)
         fill_id = await self._apply_ack(order, intent, ack)
         if ack.status == "FILLED":
             try:
@@ -451,6 +452,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
                 gate=gate,
                 message="TESTNET reduction is ambiguous; reconciliation required.",
             )
+        self._record_latency(order, candidate.market_available_at)
         fill_id = await self._apply_ack(order, intent, ack)
         remaining = max(candidate.quantity - ack.filled_quantity, Decimal("0"))
         if ack.status == "FILLED" and remaining == 0:

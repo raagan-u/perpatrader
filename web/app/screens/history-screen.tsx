@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { EmptyState } from "../components/ui";
 import { money, shortId, shortTime, title } from "../lib/format";
-import type { Run, RunEvent } from "../lib/types";
+import type { LatencyReport, Run, RunEvent } from "../lib/types";
 
 const outcomes = ["ANY", "LONG", "SHORT", "NO_TRADE", "NO_DECISION"] as const;
 const dateRanges = [
@@ -15,6 +15,7 @@ const dateRanges = [
 const field = "min-h-9 rounded-[10px] border border-line-strong bg-panel-soft px-2.5 text-ink outline-none focus:border-accent";
 
 export function HistoryScreen({
+  latency,
   runs,
   selectedRun,
   events,
@@ -22,6 +23,7 @@ export function HistoryScreen({
   onSelect,
   onOpenRun,
 }: {
+  latency: LatencyReport | null;
   runs: Run[];
   selectedRun: Run | null;
   events: RunEvent[];
@@ -75,6 +77,8 @@ export function HistoryScreen({
         </div>
       </section>
 
+      <LatencyPanel latency={latency} />
+
       <section aria-label="Runs" className="animate-fade-up overflow-x-auto rounded-2xl bg-panel px-4 py-3">
         {runs.length === 0 ? (
           <EmptyState title="No runs yet" body="Start an analysis from the Run screen. Every run, including abstentions and failures, is recorded here." />
@@ -119,6 +123,39 @@ export function HistoryScreen({
         </div>
       )}
     </main>
+  );
+}
+
+function LatencyPanel({ latency }: { latency: LatencyReport | null }) {
+  const peak = Math.max(1, ...(latency?.buckets.map((bucket) => bucket.count) ?? [0]));
+  return (
+    <section aria-label="Order latency" className="animate-fade-up rounded-2xl bg-panel px-4 py-3">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="m-0 text-sm font-bold">Order latency{latency ? ` · ${latency.network}` : ""}</h2>
+        <span className="text-xs text-muted">Market data the gate used → venue acknowledgement</span>
+      </div>
+      {!latency || latency.count === 0 ? (
+        <EmptyState title="No orders measured yet" body="Latency is recorded for every order sent to the venue. Approve an order to see p50, p95 and the distribution here." />
+      ) : (
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(220px,0.8fr)_minmax(0,1.6fr)]">
+          <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2 text-[13px]">
+            <div><dt className="text-xs text-muted">p50 (typical)</dt><dd className="m-0 text-xl font-bold tabular-nums">{latency.p50_ms} ms</dd></div>
+            <div><dt className="text-xs text-muted">p95 (slow tail)</dt><dd className="m-0 text-xl font-bold tabular-nums">{latency.p95_ms} ms</dd></div>
+            <div><dt className="text-xs text-muted">Slowest</dt><dd className="m-0 font-bold tabular-nums">{latency.max_ms} ms</dd></div>
+            <div><dt className="text-xs text-muted">Orders measured</dt><dd className="m-0 font-bold tabular-nums">{latency.count}</dd></div>
+          </dl>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-xs" aria-label="Latency histogram">
+            {latency.buckets.map((bucket) => (
+              <li className="grid grid-cols-[84px_minmax(0,1fr)_32px] items-center gap-2" key={bucket.label}>
+                <span className="text-muted tabular-nums">{bucket.label}</span>
+                <span className="h-3 rounded bg-panel-soft"><span className="block h-3 rounded bg-accent" style={{ width: `${(bucket.count / peak) * 100}%` }} /></span>
+                <span className="text-right font-bold tabular-nums">{bucket.count}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 
