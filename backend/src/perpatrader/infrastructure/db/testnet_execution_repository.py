@@ -92,7 +92,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         if context is None:
             return None
         state = await asyncio.to_thread(self.gateway.account_state)
-        positions = _positions(state)
+        positions = positions_from_account_state(state)
         notionals = {item.symbol: abs(item.quantity * item.mark_price) for item in positions}
         return ExecutionCandidate(
             intent=_intent(intent_row),
@@ -272,7 +272,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         await self.reconcile(actor_id)
         state = await asyncio.to_thread(self.gateway.account_state)
         summary = state.get("marginSummary", {})
-        positions = _positions(state)
+        positions = positions_from_account_state(state)
         fills = (
             await self.session.scalars(
                 select(FillRecord)
@@ -322,7 +322,9 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         self, actor_id: str, symbol: str
     ) -> ReductionCandidate | None:
         state = await asyncio.to_thread(self.gateway.account_state)
-        position = next((item for item in _positions(state) if item.symbol == symbol), None)
+        position = next(
+            (item for item in positions_from_account_state(state) if item.symbol == symbol), None
+        )
         if position is None:
             return None
         entry = await self.session.scalar(
@@ -338,7 +340,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         )
         if entry is None:
             return None
-        positions = _positions(state)
+        positions = positions_from_account_state(state)
         return ReductionCandidate(
             run_id=entry.run_id,
             entry_order_id=entry.id,
@@ -503,7 +505,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
                 await self._persist_venue_fills(order, matched)
             elif order.state in {OrderState.ACKNOWLEDGED.value, OrderState.PARTIALLY_FILLED.value}:
                 differences.append(f"MISSING_VENUE_ORDER:{order.client_order_id}")
-        position_symbols = {position.symbol for position in _positions(state)}
+        position_symbols = {position.symbol for position in positions_from_account_state(state)}
         protected = {
             str(item.get("coin"))
             for item in venue_orders
@@ -592,7 +594,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
                 self._transition(order, OrderState.CANCELLED, reason="testnet_kill_cancelled")
             if flatten_positions:
                 state = await asyncio.to_thread(self.gateway.account_state)
-                for position in _positions(state):
+                for position in positions_from_account_state(state):
                     candidate = await self.load_reduction_candidate(actor_id, position.symbol)
                     if candidate is None:
                         continue
@@ -867,7 +869,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
         return control
 
 
-def _positions(state: dict[str, Any]) -> tuple[DeskPosition, ...]:
+def positions_from_account_state(state: dict[str, Any]) -> tuple[DeskPosition, ...]:
     result: list[DeskPosition] = []
     for wrapper in state.get("assetPositions", []):
         item = wrapper["position"]

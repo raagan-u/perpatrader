@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     hyperliquid_testnet_account_address: str | None = Field(
         default=None, pattern=r"^0x[0-9a-fA-F]{40}$"
     )
+    # MAINNET is read-only: a public account address is enough and no signing key is ever loaded.
+    hyperliquid_mainnet_account_address: str | None = Field(
+        default=None, pattern=r"^0x[0-9a-fA-F]{40}$"
+    )
 
     @property
     def active_model_profile(self) -> str:
@@ -51,6 +55,7 @@ class Settings(BaseSettings):
     @field_validator(
         "hyperliquid_testnet_private_key",
         "hyperliquid_testnet_account_address",
+        "hyperliquid_mainnet_account_address",
         "openrouter_reasoning_effort",
         "alert_webhook_url",
         mode="before",
@@ -65,9 +70,17 @@ class Settings(BaseSettings):
             raise ValueError("production requires an explicit TRADER_API_TOKEN")
         network = self.execution_network.upper()
         if network == "MAINNET":
-            raise ValueError("MAINNET execution is permanently locked in this build")
-        if network not in {"PAPER", "TESTNET"}:
-            raise ValueError("EXECUTION_NETWORK must be PAPER or TESTNET")
+            if self.hyperliquid_mainnet_account_address is None:
+                raise ValueError(
+                    "MAINNET read-only mode requires HYPERLIQUID_MAINNET_ACCOUNT_ADDRESS"
+                )
+            if self.hyperliquid_testnet_private_key is not None:
+                raise ValueError(
+                    "testnet and mainnet credentials are never loaded together; "
+                    "unset HYPERLIQUID_TESTNET_PRIVATE_KEY for the MAINNET profile"
+                )
+        if network not in {"PAPER", "TESTNET", "MAINNET"}:
+            raise ValueError("EXECUTION_NETWORK must be PAPER, TESTNET or MAINNET")
         if network == "TESTNET" and (
             self.hyperliquid_testnet_private_key is None
             or self.hyperliquid_testnet_account_address is None

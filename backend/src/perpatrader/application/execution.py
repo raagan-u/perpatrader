@@ -16,6 +16,16 @@ from perpatrader.observability import log_event
 logger = logging.getLogger(__name__)
 
 
+class MainnetLockedError(ValueError):
+    """Raised for every write attempted while the MAINNET profile is read-only and locked."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "MAINNET is locked: this profile reads the account but refuses to trade. "
+            "No signing key is loaded and no unlock path exists in this build."
+        )
+
+
 class ApprovalAction(StrEnum):
     APPROVE = "APPROVE"
     REJECT = "REJECT"
@@ -198,8 +208,6 @@ class ApprovalExecutionService:
     ) -> None:
         self.store = store
         self.alerter = alerter
-        if network is Network.MAINNET:
-            raise ValueError("MAINNET execution is permanently locked")
         self.network = network
         self.gate = RiskGate()
 
@@ -207,6 +215,7 @@ class ApprovalExecutionService:
         self, run_id: UUID, command: ApprovalCommand, *, actor_id: str
     ) -> ApprovalResult | None:
         """Reject directly, or resize down and gate the newest execution candidate."""
+        self._refuse_when_mainnet()
         candidate = await self.store.load_candidate(run_id, actor_id)
         if candidate is None:
             return None
@@ -309,6 +318,7 @@ class ApprovalExecutionService:
         actor_id: str,
     ) -> ReductionResult | None:
         """Build and gate a fresh reduce-only intent for the requested position fraction."""
+        self._refuse_when_mainnet()
         candidate = await self.store.load_reduction_candidate(actor_id, symbol.upper())
         if candidate is None:
             return None
@@ -359,7 +369,26 @@ class ApprovalExecutionService:
         )
         return result
 
+    def _refuse_when_mainnet(self) -> None:
+        if self.network is Network.MAINNET:
+            raise MainnetLockedError
+
     def _limits(self) -> RiskLimits:
+        if self.network is Network.MAINNET:
+            # Tighter, separate mainnet limits; unreachable for execution while locked.
+            return RiskLimits(
+                version="risk-limits-v1-mainnet",
+                network=self.network,
+                allowed_symbols=frozenset({"BTC", "ETH", "SOL"}),
+                max_order_notional=Decimal("500"),
+                max_position_notional=Decimal("1000"),
+                max_total_exposure=Decimal("2000"),
+                max_leverage=1,
+                max_daily_loss=Decimal("100"),
+                max_price_deviation_bps=Decimal("25"),
+                market_max_age_seconds=15,
+                account_max_age_seconds=60,
+            )
         return RiskLimits(
             version=f"risk-limits-v1-{self.network.value.lower()}",
             network=self.network,

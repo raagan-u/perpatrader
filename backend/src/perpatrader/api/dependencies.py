@@ -18,6 +18,9 @@ from perpatrader.infrastructure.account_capacity import (
 )
 from perpatrader.infrastructure.db.copilot_repository import SqlAlchemyCopilotContextReader
 from perpatrader.infrastructure.db.execution_repository import SqlAlchemyExecutionStore
+from perpatrader.infrastructure.db.mainnet_execution_repository import (
+    MainnetReadOnlyExecutionStore,
+)
 from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketDataRepository
 from perpatrader.infrastructure.db.pipeline_repository import SqlAlchemyPipelineStore
 from perpatrader.infrastructure.db.preparation_repository import SqlAlchemyRunPreparationWriter
@@ -80,6 +83,8 @@ def get_agent_pipeline_service(
     account_capacity = (
         HyperliquidSizingAccountCapacitySource(request.app.state.testnet_gateway)
         if network is Network.TESTNET
+        else HyperliquidSizingAccountCapacitySource(request.app.state.mainnet_gateway)
+        if network is Network.MAINNET
         else PaperSizingAccountCapacitySource(session)
     )
     return AgentPipelineService(
@@ -102,6 +107,12 @@ def get_execution_service(
 ) -> ApprovalExecutionService:
     """Select PAPER or TESTNET storage behind the network-neutral use case."""
     network = Network(request.app.state.settings.execution_network)
+    if network is Network.MAINNET:
+        return ApprovalExecutionService(
+            MainnetReadOnlyExecutionStore(gateway=request.app.state.mainnet_gateway),
+            network=Network.MAINNET,
+            alerter=request.app.state.alerter,
+        )
     if network is Network.TESTNET:
         return ApprovalExecutionService(
             SqlAlchemyTestnetExecutionStore(

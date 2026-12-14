@@ -3,10 +3,25 @@ from pydantic import ValidationError
 
 from perpatrader.config import Settings
 
+MAINNET_ADDRESS = "0x3333333333333333333333333333333333333333"
 
-def test_mainnet_execution_is_hard_locked() -> None:
-    with pytest.raises(ValidationError, match="MAINNET execution is permanently locked"):
+
+def test_mainnet_is_read_only_and_needs_only_a_public_address() -> None:
+    with pytest.raises(ValidationError, match="requires HYPERLIQUID_MAINNET_ACCOUNT_ADDRESS"):
         Settings(execution_network="mainnet")
+    settings = Settings(
+        execution_network="mainnet", hyperliquid_mainnet_account_address=MAINNET_ADDRESS
+    )
+    assert settings.execution_network == "MAINNET"
+
+
+def test_testnet_and_mainnet_credentials_are_never_loaded_together() -> None:
+    with pytest.raises(ValidationError, match="never loaded together"):
+        Settings(
+            execution_network="mainnet",
+            hyperliquid_mainnet_account_address=MAINNET_ADDRESS,
+            hyperliquid_testnet_private_key="0x" + "11" * 32,
+        )
 
 
 def test_testnet_requires_environment_secrets() -> None:

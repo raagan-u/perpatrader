@@ -12,16 +12,20 @@ import sys
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from perpatrader.application.alerts import NullAlerter
-from perpatrader.application.execution import ApprovalExecutionService
+from perpatrader.application.execution import ApprovalExecutionService, MainnetLockedError
 from perpatrader.config import Settings, get_settings
 from perpatrader.domain.risk import Network
 from perpatrader.infrastructure.alerts import DiscordWebhookAlerter
 from perpatrader.infrastructure.db import Database
 from perpatrader.infrastructure.db.execution_repository import SqlAlchemyExecutionStore
+from perpatrader.infrastructure.db.mainnet_execution_repository import (
+    MainnetReadOnlyExecutionStore,
+)
 from perpatrader.infrastructure.db.testnet_execution_repository import (
     SqlAlchemyTestnetExecutionStore,
 )
 from perpatrader.infrastructure.hyperliquid_execution import HyperliquidTestnetGateway
+from perpatrader.infrastructure.hyperliquid_readonly import HyperliquidMainnetReadOnlyGateway
 
 CLI_ACTOR = "cli-operator"
 
@@ -33,6 +37,18 @@ def build_service(settings: Settings, session: AsyncSession) -> ApprovalExecutio
         if settings.alert_webhook_url is not None
         else NullAlerter()
     )
+    if Network(settings.execution_network) is Network.MAINNET:
+        address = settings.hyperliquid_mainnet_account_address
+        if address is None:  # pragma: no cover - validated by Settings
+            raise ValueError("missing MAINNET account address")
+        mainnet_gateway = HyperliquidMainnetReadOnlyGateway(
+            account_address=address, timeout_seconds=settings.hyperliquid_timeout_seconds
+        )
+        return ApprovalExecutionService(
+            MainnetReadOnlyExecutionStore(gateway=mainnet_gateway),
+            network=Network.MAINNET,
+            alerter=alerter,
+        )
     if Network(settings.execution_network) is Network.TESTNET:
         key = settings.hyperliquid_testnet_private_key
         address = settings.hyperliquid_testnet_account_address
@@ -79,7 +95,12 @@ def main() -> None:
     args = parser.parse_args()
     if args.flatten and args.command != "kill":
         parser.error("--flatten is only valid with 'kill'")
-    sys.exit(asyncio.run(run(args.command, flatten=args.flatten)))
+    try:
+        code = asyncio.run(run(args.command, flatten=args.flatten))
+    except MainnetLockedError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        code = 1
+    sys.exit(code)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ from time import monotonic
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
@@ -15,6 +16,7 @@ from perpatrader.api.desk import router as desk_router
 from perpatrader.api.market import router as market_router
 from perpatrader.api.runs import router as runs_router
 from perpatrader.application.alerts import NullAlerter
+from perpatrader.application.execution import MainnetLockedError
 from perpatrader.config import Settings, get_settings
 from perpatrader.domain.market import LiveMarketUpdate
 from perpatrader.infrastructure.alerts import DiscordWebhookAlerter
@@ -24,6 +26,7 @@ from perpatrader.infrastructure.db.market_repository import SqlAlchemyMarketData
 from perpatrader.infrastructure.hyperliquid import HyperliquidMarketSource
 from perpatrader.infrastructure.hyperliquid_execution import HyperliquidTestnetGateway
 from perpatrader.infrastructure.hyperliquid_live import HyperliquidLiveMarketFeed
+from perpatrader.infrastructure.hyperliquid_readonly import HyperliquidMainnetReadOnlyGateway
 from perpatrader.infrastructure.models import DemoStructuredProvider, OpenRouterStructuredProvider
 from perpatrader.observability import (
     bind_request_id,
@@ -101,6 +104,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
     )
     application.state.settings = resolved_settings
+
+    @application.exception_handler(MainnetLockedError)
+    async def mainnet_locked(_request: Request, exc: MainnetLockedError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
     application.state.database = Database(
         resolved_settings.database_url, echo=resolved_settings.app_env == "development-sql"
     )
@@ -151,6 +159,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else NullAlerter()
     )
     application.state.testnet_gateway = None
+    application.state.mainnet_gateway = None
+    if resolved_settings.execution_network == "MAINNET":
+        mainnet_address = resolved_settings.hyperliquid_mainnet_account_address
+        if mainnet_address is None:  # pragma: no cover - validated settings
+            raise ValueError("missing validated MAINNET account address")
+        application.state.mainnet_gateway = HyperliquidMainnetReadOnlyGateway(
+            account_address=mainnet_address,
+            timeout_seconds=resolved_settings.hyperliquid_timeout_seconds,
+        )
     if resolved_settings.execution_network == "TESTNET":
         private_key = resolved_settings.hyperliquid_testnet_private_key
         account_address = resolved_settings.hyperliquid_testnet_account_address
