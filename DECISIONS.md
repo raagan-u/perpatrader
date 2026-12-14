@@ -82,7 +82,9 @@ Before real-size mainnet unlock: pass paper/testnet failure drills; prove restar
 
 ## Known gaps
 
-Copilot writes, a read-only mainnet connection, per-order latency percentiles, a second venue and an
+Copilot writes, a mainnet unlock path, per-order latency percentiles, a second venue and an
 admin network-switch screen are not built; `README.md` lists each with its reason. Untrusted text is
 defended structurally (models return schema-valid fields only; sizing, the gate and execution are
 code) plus a shared prompt rule, and covered by an eval case.
+
+The MAINNET profile reads an account by public address and loads no signing key, so trading there is structurally impossible rather than flag-guarded; unlock needs a deliberate key-loading design that is out of scope.

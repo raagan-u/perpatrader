@@ -1,6 +1,6 @@
 # Perp Trading Desk
 
-An auditable multi-agent perpetuals trading desk for Hyperliquid. Paper execution remains the keyless default; optional Hyperliquid testnet execution uses the official SDK. MAINNET execution is permanently locked.
+An auditable multi-agent perpetuals trading desk for Hyperliquid. Paper execution remains the keyless default; optional Hyperliquid testnet execution uses the official SDK. The MAINNET profile is read-only and refuses to trade.
 
 ## Start
 
@@ -80,8 +80,9 @@ docker compose exec api uv run --no-dev python -m perpatrader.cli rearm
 
 - **Copilot writes are cut.** The copilot is read-only; "run an analysis", "cut my position" and "kill
   everything" are available through the API/UI, not chat. This is deliberate scope control.
-- **Mainnet profile refuses to start.** `EXECUTION_NETWORK=MAINNET` is rejected at configuration time
-  rather than connecting read-only and refusing to trade. Mainnet market data is still read.
+- **Mainnet cannot be unlocked.** The MAINNET profile reads the account and refuses every write, but
+  no unlock step exists: no signing key is ever loaded. Operator confirmation and approval-mode
+  trading on mainnet are not built.
 - **Order latency p50/p95 and the latency histogram are not implemented.** Run latency and cost are
   recorded per model call; per-order latency from market message to venue acknowledgement is not.
 - **No second venue, no admin network-switch screen.** The network is an operator-set environment
@@ -96,6 +97,16 @@ reviewed and changed what I shipped. Concrete failure modes seen: a generated ca
 model fell back to unrelated history; the first copilot answered a price-history question from the
 latest fill; generated formatting runs touched unrelated files. Each is now covered by a regression
 test or eval case.
+
+### Mainnet profile (read-only)
+
+Set `EXECUTION_NETWORK=MAINNET` and `HYPERLIQUID_MAINNET_ACCOUNT_ADDRESS=0x...` (a public address;
+no key). The desk connects to mainnet, reads that account's equity, positions and open orders, and
+refuses every write: approvals, reductions and kill-switch re-arming return `409 MAINNET is locked`.
+The kill switch is permanently armed and the shell shows the red MAINNET banner. The profile has its
+own tighter limits ($500 per order, 1x leverage). Startup fails if a testnet private key is also set,
+because testnet and mainnet credentials are never loaded together. Reconciliation reports any position
+or order on the account as external, since this desk never trades there.
 
 ## Workspace
 
