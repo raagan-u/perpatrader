@@ -319,3 +319,7 @@ class ApprovalExecutionService:
             market_max_age_seconds=30,
             account_max_age_seconds=300,
         )
+
+    def limits(self) -> RiskLimits:
+        """Expose the active deterministic limits to read-only consumers."""
+        return self._limits()

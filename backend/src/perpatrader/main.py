@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from perpatrader.api.copilot import router as copilot_router
 from perpatrader.api.desk import router as desk_router
 from perpatrader.api.market import router as market_router
 from perpatrader.api.runs import router as runs_router
@@ -156,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(market_router)
     application.include_router(runs_router)
     application.include_router(desk_router)
+    application.include_router(copilot_router)
 
     @application.get("/health", response_model=HealthResponse, tags=["operations"])
     async def health() -> HealthResponse:

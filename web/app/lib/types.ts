@@ -250,6 +250,21 @@ export type LiveMarketQuote = {
   open_interest: string;
 };
 
+export type CopilotAnswer = {
+  answer: string;
+  citations: Array<{
+    source_id: string;
+    label: string;
+    tab: Tab;
+  }>;
+  limitations: string[];
+  model: string;
+  latency_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: string;
+};
+
 export type ReadinessCheck = {
   name: string;
   critical: boolean;
