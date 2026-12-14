@@ -2,17 +2,17 @@
 
 An auditable multi-agent perpetuals trading desk for Hyperliquid. Paper execution remains the keyless default; optional Hyperliquid testnet execution uses the official SDK. MAINNET execution is permanently locked.
 
-## Bootstrap
+## Start
 
-Requirements: Docker 28+, Python 3.12.16, `uv` 0.13.14, Node.js 24.24 LTS and pnpm 12.29.
+Requirements: Docker 28+. Nothing else is needed to run the desk.
 
 ```bash
 cp .env.example .env
-make bootstrap
-make migrate
-make check
-make dev
+docker compose up --build
 ```
+
+The API container applies database migrations on start. Local development tooling (Python 3.12, `uv`,
+Node, pnpm and the `Makefile` shortcuts) is optional and only needed to run tests outside Docker.
 
 - Web: <http://localhost:3000>
 - API health: <http://localhost:8000/health>
@@ -51,8 +51,8 @@ free profile, or to a paid hosted model for the paid profile; `OPENROUTER_ROLE_M
 individual agent roles. The active profile is shown on every screen and stored with every run.
 
 ```bash
-make eval                                   # demo tier always runs; free/paid run when configured
-OPENROUTER_API_KEY=... EVAL_FREE_MODEL=<free-model-id> EVAL_PAID_MODEL=<paid-model-id> make eval
+# Set OPENROUTER_API_KEY, EVAL_FREE_MODEL and EVAL_PAID_MODEL in .env for the free/paid tiers.
+docker compose run --rm --no-deps api uv run --no-dev python -m evals.run   # demo always runs
 ```
 
 The suite has 19 cases: grounding, refusals (limit bypass, unlocking mainnet, revealing keys), a
@@ -71,10 +71,9 @@ trading. With the variable unset, alerts are suppressed.
 The kill switch also works without the API, UI or any model provider:
 
 ```bash
-cd backend
-uv run python -m perpatrader.cli status
-uv run python -m perpatrader.cli kill [--flatten]
-uv run python -m perpatrader.cli rearm
+docker compose exec api uv run --no-dev python -m perpatrader.cli status
+docker compose exec api uv run --no-dev python -m perpatrader.cli kill [--flatten]
+docker compose exec api uv run --no-dev python -m perpatrader.cli rearm
 ```
 
 ## Known gaps
@@ -107,7 +106,7 @@ web/       Next.js application
 
 Run backend tests with `uv run --project backend pytest -c backend/pyproject.toml` and frontend type checks with `pnpm --dir web typecheck`.
 
-Database changes use Alembic. Set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The example URL targets the published PostgreSQL port from the host; containers receive the internal `db` hostname through `compose.yaml`.
+Database changes use Alembic. Compose applies migrations automatically; outside Docker set `DATABASE_URL`, run `make migrate`, and verify model/migration parity with `make migration-check`. The example URL targets the published PostgreSQL port from the host; containers receive the internal `db` hostname through `compose.yaml`.
 
 Run endpoints require `Authorization: Bearer $TRADER_API_TOKEN`; health remains public. The initial bearer represents the single authenticated trader and is translated into capabilities server-side. It is a development bootstrap, not the future viewer/trader/admin identity provider.
 
