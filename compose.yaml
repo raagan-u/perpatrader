@@ -23,6 +23,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+asyncpg://perpatrader:perpatrader@db:5432/perpatrader
       EXECUTION_NETWORK: ${EXECUTION_NETWORK:-paper}
+      APPROVAL_MODE: ${APPROVAL_MODE:-approval}
       HYPERLIQUID_API_URL: ${HYPERLIQUID_API_URL:-https://api.hyperliquid.xyz}
       HYPERLIQUID_TIMEOUT_SECONDS: ${HYPERLIQUID_TIMEOUT_SECONDS:-10}
       CMC_PUBLIC_API_URL: ${CMC_PUBLIC_API_URL:-https://pro-api.coinmarketcap.com/public-api}

@@ -71,3 +71,16 @@ def test_active_model_profile_reports_the_real_provider_model() -> None:
         ).active_model_profile
         == "openrouter:meta/muse-ember-1.1:free"
     )
+
+
+def test_approval_is_the_default_and_mainnet_can_never_be_automatic() -> None:
+    assert Settings().approval_mode == "approval"
+    assert Settings(approval_mode="auto").approval_mode == "auto"
+    with pytest.raises(ValidationError, match="MAINNET always requires per-order approval"):
+        Settings(
+            execution_network="mainnet",
+            hyperliquid_mainnet_account_address="0x3333333333333333333333333333333333333333",
+            approval_mode="auto",
+        )
+    with pytest.raises(ValidationError):
+        Settings(approval_mode="yolo")

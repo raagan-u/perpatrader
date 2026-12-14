@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     database_url: str = "postgresql+asyncpg://perpatrader:perpatrader@localhost:5432/perpatrader"
     execution_network: str = "paper"
+    # approval: a person approves each order. auto: proposals go straight to the same gate.
+    approval_mode: Literal["approval", "auto"] = "approval"
     model_profile: str = "demo"
     openrouter_api_key: str | None = None
     openrouter_model: str = "openai/gpt-4o-mini"
@@ -74,6 +76,8 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "MAINNET read-only mode requires HYPERLIQUID_MAINNET_ACCOUNT_ADDRESS"
                 )
+            if self.approval_mode != "approval":
+                raise ValueError("MAINNET always requires per-order approval; unset APPROVAL_MODE")
             if self.hyperliquid_testnet_private_key is not None:
                 raise ValueError(
                     "testnet and mainnet credentials are never loaded together; "

@@ -16,6 +16,7 @@ from perpatrader.api.dependencies import (
     get_prepare_run_service,
     get_run_service,
 )
+from perpatrader.application.auto_approval import auto_approve
 from perpatrader.application.execution import (
     ApprovalCommand,
     ApprovalExecutionService,
@@ -122,8 +123,10 @@ async def analyze_run(
     run_id: UUID,
     principal: CreatePrincipal,
     service: AgentPipelineServiceDependency,
+    execution: ExecutionServiceDependency,
+    request: Request,
 ) -> PipelineSnapshot:
-    """Run the bounded pipeline for an evidence-ready run and return its proposal."""
+    """Run the bounded pipeline; in auto mode send a fresh proposal on through the same gate."""
     try:
         result = await service.execute(run_id, actor_id=principal.actor_id)
     except ModelProviderRequestError as exc:
@@ -148,6 +151,8 @@ async def analyze_run(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    if request.app.state.settings.approval_mode == "auto" and result.intent is not None:
+        await auto_approve(execution, run_id, requested_by=principal.actor_id)
     return result
 
 
