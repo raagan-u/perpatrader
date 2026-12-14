@@ -31,7 +31,9 @@ export function CopilotScreen({
   const nextId = useRef(1);
   const bottom = useRef<HTMLDivElement>(null);
 
-  useEffect(() => bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" }), [messages, typing]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [messages, typing]);
 
   async function ask(text: string) {
     const question = text.trim();
