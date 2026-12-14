@@ -1,8 +1,10 @@
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from perpatrader.application.copilot import CopilotRunContext
-from perpatrader.infrastructure.db.models import AnalysisRun, DecisionRecord
+from perpatrader.application.copilot import CopilotCandle, CopilotRunContext
+from perpatrader.infrastructure.db.models import AnalysisRun, DecisionRecord, MarketCandle
 
 
 class SqlAlchemyCopilotContextReader:
@@ -33,4 +35,35 @@ class SqlAlchemyCopilotContextReader:
                 no_decision_reason=run.no_decision_reason,
             )
             for run, decision in rows
+        )
+
+    async def recent_candles(
+        self, *, symbol: str, network: str, interval: str, hours: int
+    ) -> tuple[CopilotCandle, ...]:
+        """Return only completed candles inside the requested bounded time window."""
+        now = datetime.now(UTC)
+        statement = (
+            select(MarketCandle)
+            .where(
+                MarketCandle.symbol == symbol,
+                MarketCandle.network == network,
+                MarketCandle.interval == interval,
+                MarketCandle.close_time >= now - timedelta(hours=hours),
+                MarketCandle.available_at <= now,
+            )
+            .order_by(MarketCandle.open_time)
+            .limit(min(hours * 4 + 1, 97))
+        )
+        rows = (await self.session.scalars(statement)).all()
+        return tuple(
+            CopilotCandle(
+                open_time=row.open_time.isoformat(),
+                close_time=row.close_time.isoformat(),
+                open=row.open,
+                high=row.high,
+                low=row.low,
+                close=row.close,
+                volume=row.volume,
+            )
+            for row in rows
         )

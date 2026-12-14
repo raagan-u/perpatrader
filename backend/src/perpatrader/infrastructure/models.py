@@ -234,7 +234,18 @@ class DemoStructuredProvider:
         if stage == "COPILOT":
             sources = cast(dict[str, dict[str, object]], payload.get("sources", {}))
             question = str(payload.get("question", "")).lower()
-            if "order" in question:
+            candle_ids = [key for key in sources if key.startswith("candles:")]
+            if candle_ids:
+                source_ids = candle_ids[:1]
+                candle = cast(dict[str, object], sources[source_ids[0]].get("data", {}))
+                answer = (
+                    f"{candle.get('symbol')} moved {candle.get('direction')} "
+                    f"{candle.get('change_percent')}% from {candle.get('open')} to "
+                    f"{candle.get('close')}. The completed-candle range was "
+                    f"{candle.get('low')}–{candle.get('high')} across "
+                    f"{candle.get('candle_count')} {candle.get('interval')} candles."
+                )
+            elif "order" in question:
                 source_ids = ["desk:orders"]
                 answer = "Open-order details are available in the cited desk snapshot."
             elif any(word in question for word in ("position", "exposure", "funding")):
