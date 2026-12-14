@@ -300,7 +300,9 @@ class ApprovalExecutionService:
                 ),
             )
 
-    async def set_kill_switch(self, actor_id: str, *, active: bool, flatten: bool) -> DeskSnapshot:
+    async def set_kill_switch(
+        self, actor_id: str, *, active: bool, flatten: bool, source: str | None = None
+    ) -> DeskSnapshot:
         """Toggle the kill switch through the store and report the change on the alert channel."""
         snapshot = await self.store.set_kill_switch(
             actor_id, active=active, flatten_positions=flatten
@@ -311,7 +313,7 @@ class ApprovalExecutionService:
             network=self.network.value,
             message=(
                 f"kill switch {'ARMED' if active else 're-armed'}"
-                f"{' with flatten' if flatten else ''} by {actor_id}"
+                f"{' with flatten' if flatten else ''} by {source or actor_id}"
             ),
         )
         return snapshot

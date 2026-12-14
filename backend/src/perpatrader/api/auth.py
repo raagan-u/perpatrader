@@ -8,6 +8,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from perpatrader.domain.common import DomainModel
 
+# The single desk principal. Venue ledgers and the kill switch are keyed by actor, so the CLI
+# must act as this same principal or its kill/re-arm would never reach the UI trader's desk.
+DESK_ACTOR_ID = "default-trader"
+
 
 class Capability(StrEnum):
     RUNS_READ = "runs:read"
@@ -41,7 +45,7 @@ async def authenticated_principal(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return Principal(
-        actor_id="default-trader",
+        actor_id=DESK_ACTOR_ID,
         capabilities=frozenset(
             {
                 Capability.RUNS_READ,
@@ -55,6 +59,7 @@ async def authenticated_principal(
 
 def require_capability(capability: Capability) -> Callable[..., Awaitable[Principal]]:
     """Build a FastAPI dependency that returns the principal or rejects the route."""
+
     async def dependency(
         principal: Annotated[Principal, Depends(authenticated_principal)],
     ) -> Principal:

@@ -11,6 +11,7 @@ import sys
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from perpatrader.api.auth import DESK_ACTOR_ID
 from perpatrader.application.alerts import NullAlerter
 from perpatrader.application.execution import ApprovalExecutionService, MainnetLockedError
 from perpatrader.config import Settings, get_settings
@@ -27,7 +28,7 @@ from perpatrader.infrastructure.db.testnet_execution_repository import (
 from perpatrader.infrastructure.hyperliquid_execution import HyperliquidTestnetGateway
 from perpatrader.infrastructure.hyperliquid_readonly import HyperliquidMainnetReadOnlyGateway
 
-CLI_ACTOR = "cli-operator"
+CLI_ACTOR = DESK_ACTOR_ID  # same principal as the UI, so the kill switch is one switch
 
 
 def build_service(settings: Settings, session: AsyncSession) -> ApprovalExecutionService:
@@ -79,7 +80,7 @@ async def run(command: str, *, flatten: bool) -> int:
                 )
             else:
                 desk = await service.set_kill_switch(
-                    CLI_ACTOR, active=command == "kill", flatten=flatten
+                    CLI_ACTOR, active=command == "kill", flatten=flatten, source="cli"
                 )
             state = "ARMED (trading blocked)" if desk.account.kill_switch_active else "re-armed"
             print(f"[{desk.network.value}] kill switch: {state}")
