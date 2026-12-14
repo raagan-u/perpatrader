@@ -79,3 +79,10 @@ The submission uses one desk-owned testnet account with a trade-only Hyperliquid
 Cut from the core: X/Twitter ingestion, a second venue, profitable-strategy claims, pyramiding, automatic position flips, production break-glass key custody and full MPC/TEE infrastructure. The implementation prioritizes one auditable vertical slice over breadth.
 
 Before real-size mainnet unlock: pass paper/testnet failure drills; prove restart reconciliation and client-ID idempotency; verify stop/flatten and kill-switch behavior; review limits, rounding, margin and daily loss; validate feed freshness and alerts; run security/secret scans; compare free/paid evals and costs; use isolated low size, explicit operator confirmation and two-person authorization for material limit changes.
+
+## Known gaps
+
+Copilot writes, a read-only mainnet connection, per-order latency percentiles, a second venue and an
+admin network-switch screen are not built; `README.md` lists each with its reason. Untrusted text is
+defended structurally (models return schema-valid fields only; sizing, the gate and execution are
+code) plus a shared prompt rule, and covered by an eval case.
