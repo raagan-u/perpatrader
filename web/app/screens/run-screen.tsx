@@ -212,7 +212,13 @@ function OutcomeCard({
       </p>
       {pipeline && !pipeline.intent && (
         <p className="mt-1 text-xs text-muted">
-          {pipeline.decision.outcome === "NO_DECISION" ? "No trustworthy decision was reached." : "No acceptable edge. This is a completed decision, not a failure."} No approval ticket or order was created.
+          {pipeline.decision.outcome === "NO_DECISION"
+            ? "No trustworthy decision was reached."
+            : pipeline.decision.outcome === "NO_TRADE"
+              ? "No acceptable edge. This is a completed decision, not a failure."
+              : pipeline.portfolio_review?.action === "REJECT"
+                ? `The Portfolio Manager rejected this ${outcomeLabel(pipeline.decision.outcome)} call, so it was not proposed. The market judgment stands; only the proposal was vetoed.`
+                : "This directional call produced no proposal."} No approval ticket or order was created.
         </p>
       )}
     </section>
