@@ -50,6 +50,7 @@ from perpatrader.infrastructure.hyperliquid_execution import (
     HyperliquidOrderAck,
     HyperliquidOrderRejected,
     HyperliquidTestnetGateway,
+    daily_realized_pnl,
 )
 
 OPEN_STATES = (
@@ -98,7 +99,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             intent=_intent(intent_row),
             mark_price=context.mark_price,
             market_available_at=context.available_at,
-            daily_pnl=Decimal("0"),
+            daily_pnl=await self._daily_pnl(),
             current_position_notional=notionals.get(intent_row.symbol, Decimal("0")),
             total_exposure=sum(notionals.values(), start=Decimal("0")),
             account_available_at=datetime.now(UTC),
@@ -298,7 +299,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             account=DeskAccount(
                 equity=Decimal(str(summary.get("accountValue", "0"))),
                 available_margin=Decimal(str(state.get("withdrawable", "0"))),
-                daily_pnl=Decimal("0"),
+                daily_pnl=await self._daily_pnl(),
                 kill_switch_active=(await self._control(actor_id)).kill_switch_active,
                 updated_at=datetime.now(UTC),
             ),
@@ -353,7 +354,7 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             leverage=position.leverage,
             market_available_at=datetime.now(UTC),
             account_available_at=datetime.now(UTC),
-            daily_pnl=Decimal("0"),
+            daily_pnl=await self._daily_pnl(),
             total_exposure=sum(
                 (abs(item.quantity * item.mark_price) for item in positions),
                 start=Decimal("0"),
@@ -851,6 +852,11 @@ class SqlAlchemyTestnetExecutionStore(SqlAlchemyExecutionStore):
             client_id=client_id,
         )
         await self._apply_ack(order, intent, ack)
+
+    async def _daily_pnl(self) -> Decimal:
+        """Fail closed: unreadable venue fills fail the approval instead of assuming zero."""
+        fills = await asyncio.to_thread(self.gateway.fills)
+        return daily_realized_pnl(fills, datetime.now(UTC))
 
     async def _control(self, actor_id: str) -> ExecutionControlRecord:
         control = await self.session.scalar(

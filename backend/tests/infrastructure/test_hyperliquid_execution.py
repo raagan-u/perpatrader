@@ -81,3 +81,23 @@ def test_gateway_places_order_with_cloid_and_isolated_leverage() -> None:
     assert ack.status == "ACKNOWLEDGED"
     assert exchange.leverage == (2, "BTC", False)
     assert len(exchange.orders) == 1
+
+
+def test_daily_realized_pnl_counts_only_todays_fills_net_of_fees() -> None:
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    from perpatrader.infrastructure.hyperliquid_execution import daily_realized_pnl
+
+    now = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
+    midnight = int(datetime(2026, 12, 14, tzinfo=UTC).timestamp() * 1_000)
+    fills = [
+        {"time": midnight - 1, "closedPnl": "-500", "fee": "1"},  # yesterday: ignored
+        {"time": midnight, "closedPnl": "-30", "fee": "0.5"},
+        {"time": midnight + 3_600_000, "closedPnl": "10", "fee": "0.25"},
+        {"time": midnight + 7_200_000, "closedPnl": "0", "fee": "0.1"},  # opening fill: fee only
+    ]
+    assert daily_realized_pnl(fills, now) == Decimal("-30") - Decimal("0.5") + Decimal(
+        "10"
+    ) - Decimal("0.25") - Decimal("0.1")
+    assert daily_realized_pnl([], now) == Decimal("0")

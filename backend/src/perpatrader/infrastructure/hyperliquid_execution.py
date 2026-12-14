@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from math import floor, log10
 from typing import Any, Protocol, cast
@@ -215,6 +216,22 @@ class HyperliquidTestnetGateway:
 
     def cancel(self, *, symbol: str, client_id: str) -> dict[str, Any]:
         return self.exchange.cancel_by_cloid(symbol, Cloid.from_str(client_id))
+
+
+def daily_realized_pnl(fills: list[dict[str, Any]], now: datetime) -> Decimal:
+    """Net realized P&L since 00:00 UTC: closed P&L minus fees across the venue's fills.
+
+    Unrealized P&L is deliberately excluded; the gate's daily-loss limit acts on losses that have
+    actually been taken today.
+    """
+    midnight_ms = int(
+        now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1_000
+    )
+    total = Decimal("0")
+    for fill in fills:
+        if int(fill.get("time", 0)) >= midnight_ms:
+            total += Decimal(str(fill.get("closedPnl", "0"))) - Decimal(str(fill.get("fee", "0")))
+    return total
 
 
 def _parse_order_response(response: dict[str, Any]) -> HyperliquidOrderAck:
