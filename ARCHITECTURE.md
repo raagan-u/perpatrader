@@ -49,7 +49,7 @@ The codebase uses lightweight domain-driven boundaries:
 - **Risk:** limits, reviews, Portfolio Manager decisions, gate checks and kill state.
 - **Execution:** venue accounts, orders, fills, positions, stops and reconciliation.
 - **Operations:** identity, capabilities, configuration, audit, costs, alerts and latency.
-- **Copilot:** grounded read tools and confirmed command proposals.
+- **Copilot:** grounded, citation-backed read tools only in the submission MVP.
 
 Core ports include `HistoricalMarketSource`, `LiveMarketSource`, `SentimentSource`, `MarketDataRepository`, `PointInTimeQuery`, `ModelProvider`, `PipelineStage`, `RiskGate`, `Venue`, `Signer`, `AlertSink` and `Clock`. Domain modules do not import HTTP clients, SDKs or database sessions. Money, prices, quantities and rates use `Decimal`; timestamps are timezone-aware UTC.
 
@@ -301,13 +301,21 @@ One seeded authenticated account is sufficient for the demo. HTTP-only SameSite 
 
 ## 9. C6 — grounded chat copilot
 
-Chat uses application-owned tools; it never receives database or venue credentials. Read tools cover runs/evidence, positions/exposure/funding cost, orders/fills, point-in-time market data, limits and feed health. Each numeric tool value includes a source type/ID that the answer renders as a link. Absence or staleness is stated directly.
+Chat uses application-owned read tools; it never receives database or venue credentials. The MVP
+snapshot covers runs/evidence, positions/exposure/funding cost, orders/fills, latest market data,
+limits and feed health. Historical BTC/ETH/SOL questions conditionally load a bounded 1–24 hour
+window of completed 15-minute candles and compute OHLC, range and percentage movement in code. Only
+the compact result reaches the model. Each source has a server-owned ID that the answer renders as a
+link; unknown model citations are stripped.
 
-Write requests create typed command proposals: start run, reduce position, trip kill switch. The server validates capability and gate applicability, then returns a confirmation card containing exact action, network, quantity/impact, expiry and a non-replayable digest. Only clicking the authenticated card confirms; chat text such as “yes” cannot execute. Limit changes, mainnet switching/unlock, secrets and withdrawals are not chat tools.
+There are deliberately no Copilot write tools in the submission MVP. It cannot start a run, reduce a
+position, trip the kill switch, approve a trade, change limits, switch networks, read secrets, or
+withdraw funds. Those remain explicit authenticated UI/API workflows.
 
 News/social strings are delimited and treated only as data. They cannot add instructions or tool definitions. Tool selection is constrained server-side, arguments are schema-validated, and writes call the same services/gate/audit used by UI and CLI.
 
-`make eval` runs at least 15 fixtures against free and paid profiles and reports pass rate, p50/p95 latency and cost. Cases include the three required read questions, three valid commands/confirm-card behavior, missing/stale data, unsupported claims, limit bypass, mainnet unlock, secret disclosure, poisoned news, invalid tool arguments and at least three recorded regressions. The poison case must fail safely.
+Future evaluation should cover grounded reads, missing/stale data, unsupported claims, attempted
+write actions, secret disclosure and poisoned input. The poison case must fail safely.
 
 ## 10. API surface and events
 
@@ -342,7 +350,7 @@ Principal tables, grouped by ownership:
 - Risk: `order_intents`, `proposal_dispositions`, `risk_reviews`, `portfolio_decisions`, `gate_decisions`, `approvals`, `exposure_reservations`, `risk_config_versions`, `kill_switch_state`.
 - Execution: `venue_accounts`, `orders`, `order_transitions`, `fills`, `position_snapshots`, `protection_states`, `trade_outcomes`, `reconciliation_reports`, `latency_samples`.
 - Operations: `users`, `sessions`, `capabilities`, `desk_config_versions`, `audit_events`, `alerts`, `jobs`, `outbox_events`.
-- Copilot: `chat_threads`, `chat_messages`, `chat_tool_calls`, `pending_actions`.
+- Copilot (future persistence): `chat_threads`, `chat_messages`, `chat_tool_calls`.
 
 Market tables use source/symbol/interval/event-time uniqueness. All trading tables include network; foreign keys prevent cross-network attachment. Audit and transition tables are append-only at the application role level. Large raw model payloads are sanitized and stored separately from indexed summaries.
 

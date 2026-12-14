@@ -132,10 +132,12 @@ bounded retry and then fails as a clear upstream error rather than leaking a val
 The Copilot is independently read-only. `POST /api/v1/copilot/query` accepts an authenticated
 question, assembles a bounded snapshot of the account, positions, orders, recent fills, live-feed
 health, latest BTC/ETH/SOL quotes, active risk limits, and the ten newest persisted decisions, then
-makes one structured model call. Returned source IDs are resolved against server-owned citations;
-unknown citations are removed. The route exposes no tools for runs, approvals, orders, or controls.
-Without an OpenRouter key, the deterministic provider reports source availability instead of
-pretending to provide a model interpretation.
+makes one structured model call. Historical BTC/ETH/SOL questions conditionally invoke a bounded
+candle reader: it loads at most 24 hours of completed 15-minute candles, computes OHLC, range and
+percentage move in code, and sends only that compact summary to the model. Returned source IDs are
+resolved against server-owned citations; unknown citations are removed. The route exposes no tools
+for runs, approvals, orders, or controls. Without an OpenRouter key, the deterministic provider
+summarizes the candle window or reports other source availability without impersonating an LLM.
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TRADER_API_TOKEN" \
