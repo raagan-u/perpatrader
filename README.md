@@ -155,6 +155,8 @@ the gap. For a demo, keep `docker compose up` running continuously for a day fir
 
 ## Demo video
 
+Watch it on YouTube: <https://youtu.be/-pBe1ocyIm0>
+
 A time-boxed, silent screen capture of about 7.5 minutes with on-screen captions, recorded on the real
 running desk (testnet fill with resting stop and take-profit, partial closes, reconcile, kill switch with
 flatten, a restart, the read-only mainnet lock, paid-model runs and read-only chat). It is deliberately
