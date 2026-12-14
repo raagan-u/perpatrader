@@ -229,3 +229,68 @@ def _batch() -> MarketEvidenceBatch:
             ),
         ),
     )
+
+
+async def test_interrupted_backfill_resumes_without_duplicates_or_gaps_and_reads_as_of() -> None:
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if database_url is None:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+
+    base = _batch()
+    start = datetime(2026, 12, 10, 0, 0, tzinfo=UTC)
+
+    def series(count: int) -> MarketEvidenceBatch:
+        candles = tuple(
+            base.candles[0].model_copy(
+                update={
+                    "source_id": f"test:series:{index}",
+                    "open_time": start + timedelta(minutes=15 * index),
+                    "close_time": start + timedelta(minutes=15 * (index + 1)),
+                    "available_at": start + timedelta(minutes=15 * (index + 1)),
+                }
+            )
+            for index in range(count)
+        )
+        return base.model_copy(update={"candles": candles})
+
+    database = Database(database_url)
+    try:
+        async with database.session_factory() as session:
+            repository = SqlAlchemyMarketDataRepository(session)
+            await repository.store(series(7))  # process killed midway through the backfill
+            await repository.store(series(12))  # rerun covers the whole window again
+            rows = (
+                await session.scalars(
+                    select(MarketCandle)
+                    .where(MarketCandle.source_id.like("test:series:%"))
+                    .order_by(MarketCandle.open_time)
+                )
+            ).all()
+            assert len(rows) == 12
+            assert all(
+                earlier.close_time == later.open_time
+                for earlier, later in zip(rows, rows[1:], strict=False)
+            )
+
+            as_of = start + timedelta(minutes=15 * 5)
+            point_in_time = await repository.load_as_of(
+                symbol="TSTBTC", network="MAINNET", as_of=as_of
+            )
+            series_candles = [
+                c for c in point_in_time.candles if c.source_id.startswith("test:series:")
+            ]
+            assert series_candles
+            assert all(c.available_at <= as_of for c in point_in_time.candles)
+    finally:
+        async with database.session_factory() as cleanup:
+            for model in (
+                MarketCandle,
+                FormingCandleObservation,
+                FundingRateObservation,
+                PerpMarketSnapshot,
+                OrderBookSnapshot,
+                SentimentObservationRecord,
+            ):
+                await cleanup.execute(delete(model).where(model.source_id.like("test:%")))
+            await cleanup.commit()
+        await database.dispose()
