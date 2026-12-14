@@ -11,6 +11,7 @@ from perpatrader.application.execution import ApprovalAction, ApprovalCommand, E
 from perpatrader.domain.orders import OrderIntent, OrderState, OrderType, Side, TimeInForce
 from perpatrader.domain.risk import GateDecision
 from perpatrader.infrastructure.db import Database
+from perpatrader.infrastructure.db.latency_repository import SqlAlchemyLatencyReader
 from perpatrader.infrastructure.db.models import (
     AnalysisRun,
     AuditEvent,
@@ -118,6 +119,9 @@ async def test_filled_testnet_entry_persists_fill_and_both_venue_protections() -
                 ]
             )
             await session.commit()
+            latency_reader = SqlAlchemyLatencyReader(session)
+            testnet_before = (await latency_reader.report("TESTNET")).count
+            paper_before = (await latency_reader.report("PAPER")).count
             gateway = FakeTestnetGateway()
             store = SqlAlchemyTestnetExecutionStore(
                 session,
@@ -150,6 +154,11 @@ async def test_filled_testnet_entry_persists_fill_and_both_venue_protections() -
             entry = next(row for row in rows if row.purpose == "ENTRY")
             assert entry.state == OrderState.FILLED.value
             assert entry.venue_order_id == "7001"
+            assert entry.market_data_at == now
+            assert entry.latency_ms is not None and entry.latency_ms >= 0
+            # The measured order lands in its own network's report and never in another's.
+            assert (await latency_reader.report("TESTNET")).count == testnet_before + 1
+            assert (await latency_reader.report("PAPER")).count == paper_before
             assert (
                 await session.scalar(select(FillRecord).where(FillRecord.order_id == entry.id))
                 is not None

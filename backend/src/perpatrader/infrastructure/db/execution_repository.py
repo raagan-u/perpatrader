@@ -214,6 +214,7 @@ class SqlAlchemyExecutionStore:
             self._transition(order, OrderState.CHECKED, reason="risk_gate_passed")
             self._transition(order, OrderState.SUBMITTED, reason="paper_venue_submitted")
             self._transition(order, OrderState.ACKNOWLEDGED, reason="paper_venue_acknowledged")
+            self._record_latency(order, candidate.market_available_at)
 
             first_quantity = normalized.quantity / Decimal("2")
             second_quantity = normalized.quantity - first_quantity
@@ -565,6 +566,7 @@ class SqlAlchemyExecutionStore:
         self._transition(order, OrderState.CHECKED, reason="reduce_only_gate_passed")
         self._transition(order, OrderState.SUBMITTED, reason="paper_reduce_submitted")
         self._transition(order, OrderState.ACKNOWLEDGED, reason="paper_reduce_acknowledged")
+        self._record_latency(order, candidate.market_available_at)
         fill = self._fill(order, intent, close_quantity, normalized.price)
         self.session.add(fill)
         order.filled_quantity = close_quantity
@@ -923,6 +925,13 @@ class SqlAlchemyExecutionStore:
             to_state=OrderState.INTENT.value,
             reason="intent_accepted",
         )
+
+    @staticmethod
+    def _record_latency(order: OrderRecord, market_data_at: datetime) -> None:
+        """Stamp ms from the market observation the gate used to the venue acknowledgement."""
+        acknowledged_at = datetime.now(UTC)
+        order.market_data_at = market_data_at
+        order.latency_ms = max(0, round((acknowledged_at - market_data_at).total_seconds() * 1_000))
 
     def _transition(
         self,

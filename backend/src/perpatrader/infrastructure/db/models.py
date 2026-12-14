@@ -378,6 +378,7 @@ class OrderRecord(Base):
     """Current execution state; append-only transitions retain how it changed."""
 
     __tablename__ = "orders"
+    __table_args__ = (Index("ix_orders_network_latency", "network", "latency_ms"),)
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     run_id: Mapped[UUID] = mapped_column(
@@ -400,6 +401,9 @@ class OrderRecord(Base):
     average_fill_price: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
     trigger_price: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
     submitted_payload: Mapped[JSON] = mapped_column(JSONB, nullable=False, default=dict)
+    # Latency basis: newest market observation the gate used, and ms until the venue acknowledged.
+    market_data_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
