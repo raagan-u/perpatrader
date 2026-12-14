@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { CopilotAnswer, Tab } from "../lib/types";
 
@@ -12,11 +12,85 @@ type Message = {
 
 const suggestions = [
   "Summarize my current exposure and funding",
+  "How has BTC moved over the last 2 hours?",
   "Show my open orders and recent fills",
   "Why did the latest run not trade?",
   "Is the market data fresh?",
   "What risk limits protect this desk?",
 ];
+
+function InlineMarkdown({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, index) => {
+        if (part.startsWith("**") && part.endsWith("**")) {
+          return <strong key={index}>{part.slice(2, -2)}</strong>;
+        }
+        if (part.startsWith("`") && part.endsWith("`")) {
+          return <code className="rounded bg-canvas px-1 py-0.5 text-[0.9em]" key={index}>{part.slice(1, -1)}</code>;
+        }
+        return <span key={index}>{part}</span>;
+      })}
+    </>
+  );
+}
+
+function CopilotMessageBody({ body }: { body: string }) {
+  const lines = body.split(/\r?\n/);
+  const blocks: ReactNode[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+
+    const unordered = line.match(/^\s*[-*]\s+(.+)$/);
+    if (unordered) {
+      const items: string[] = [];
+      while (index < lines.length) {
+        const match = lines[index].match(/^\s*[-*]\s+(.+)$/);
+        if (!match) break;
+        items.push(match[1]);
+        index += 1;
+      }
+      blocks.push(
+        <ul className="my-1 list-disc space-y-1 pl-5" key={`ul-${index}`}>
+          {items.map((item, itemIndex) => <li key={itemIndex}><InlineMarkdown text={item} /></li>)}
+        </ul>,
+      );
+      continue;
+    }
+
+    const ordered = line.match(/^\s*\d+\.\s+(.+)$/);
+    if (ordered) {
+      const items: string[] = [];
+      while (index < lines.length) {
+        const match = lines[index].match(/^\s*\d+\.\s+(.+)$/);
+        if (!match) break;
+        items.push(match[1]);
+        index += 1;
+      }
+      blocks.push(
+        <ol className="my-1 list-decimal space-y-1 pl-5" key={`ol-${index}`}>
+          {items.map((item, itemIndex) => <li key={itemIndex}><InlineMarkdown text={item} /></li>)}
+        </ol>,
+      );
+      continue;
+    }
+
+    blocks.push(
+      <p className="m-0" key={`p-${index}`}>
+        <InlineMarkdown text={line.replace(/^#{1,3}\s+/, "")} />
+      </p>,
+    );
+    index += 1;
+  }
+
+  return <div className="space-y-1.5 leading-6">{blocks}</div>;
+}
 
 export function CopilotScreen({
   onNavigate,
@@ -82,7 +156,7 @@ export function CopilotScreen({
                 <div className="max-w-[80%] self-end rounded-[18px_18px_4px_18px] bg-ink px-3.5 py-2 text-canvas">{message.body}</div>
               ) : (
                 <div className={`max-w-[90%] self-start rounded-[18px_18px_18px_4px] px-3.5 py-2 ${message.failed ? "border border-negative/40 bg-negative/10" : "bg-panel-soft"}`}>
-                  <p className="m-0 whitespace-pre-wrap leading-6">{message.body}</p>
+                  <CopilotMessageBody body={message.body} />
                   {message.result?.citations.length ? (
                     <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Sources">
                       {message.result.citations.map((citation) => (
