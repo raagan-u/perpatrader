@@ -39,8 +39,9 @@ Prepare the account before starting the API:
 
 The backend is pinned to the SDK's testnet URL and refuses startup if `EXECUTION_NETWORK=MAINNET`, if the network is unknown, if either testnet secret is absent, or if the private key belongs to the master account. API responses and the UI label live venue activity as **TESTNET · TEST FUNDS**. Testnet proposals use live account value for their loss budget and cannot exceed either the desk's $5,000 cap or live withdrawable margin multiplied by configured leverage.
 
-Sign in to the local web desk with the value of `TRADER_API_TOKEN` (the Compose default is
-`local-dev-trader-token`). From there a reviewer can run the complete evidence → agents → approval
+Sign in to the local web desk by entering the value of `TRADER_API_TOKEN` from your `.env` (the
+sign-in field is intentionally not prefilled; the Compose fallback is `local-dev-trader-token` if unset).
+From there a reviewer can run the complete evidence → agents → approval
 → risk gate → paper fill flow, then inspect the resulting position and fill under **Desk**.
 
 ## Model profiles and evals

@@ -31,13 +31,12 @@ import { CopilotScreen } from "./screens/copilot-screen";
 import { HistoryScreen } from "./screens/history-screen";
 import { RunScreen } from "./screens/run-screen";
 
-const DEFAULT_TOKEN = "local-dev-trader-token";
 
 type PendingReduction = { symbol: string; fraction: number };
 
 export function TradingDesk() {
   const [token, setToken] = useState("");
-  const [tokenInput, setTokenInput] = useState(DEFAULT_TOKEN);
+  const [tokenInput, setTokenInput] = useState("");
   const pathname = usePathname();
   const tab = tabFromPath(pathname);
   const setTab = useCallback((next: Tab) => {
